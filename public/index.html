@@ -3,129 +3,173 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>2027 วัดลานหญ้าข้ามปี - Voice Plaza</title>
+  <title>2027 Private Temple Lounge</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body { background: #050908; color: #f8fafc; overflow: hidden; user-select: none; touch-action: none; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    body { background: #050807; color: #f8fafc; overflow: hidden; user-select: none; touch-action: none; }
+    canvas#gameCanvas { display: block; width: 100vw; height: 100vh; }
 
-    .ui-layer { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-    .card {
-      background: rgba(8, 13, 12, 0.84);
+    .glass {
+      background: rgba(8, 12, 11, 0.84);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 12px;
-      backdrop-filter: blur(10px);
+      backdrop-filter: blur(12px);
       pointer-events: auto;
     }
 
-    .top-center {
-      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
-      padding: 9px 22px; text-align: center; width: max-content; max-width: 90vw;
-    }
-    .top-center h1 { font-size: 0.95rem; letter-spacing: 1.5px; font-weight: 700; }
-    .top-center p { font-size: 0.82rem; color: #fbbf24; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .ui-layer { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 
-    .hud-right {
-      position: absolute; top: 14px; right: 14px;
-      display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    /* Top HUD */
+    .top-bar {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      padding: 9px 22px; text-align: center; width: max-content; max-width: 92vw;
     }
-    .status-row { display: flex; gap: 6px; pointer-events: auto; }
+    .top-bar h1 { font-size: 0.94rem; letter-spacing: 1.5px; font-weight: 700; }
+    .top-bar p { font-size: 0.8rem; color: #fbbf24; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .top-right {
+      position: absolute; top: 14px; right: 14px;
+      display: flex; gap: 6px; align-items: center;
+    }
     .pill { padding: 7px 11px; font-size: 0.78rem; display: flex; align-items: center; gap: 6px; }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
     .dot.off { background: #f59e0b; }
 
-    #minimap { width: 124px; height: 124px; border-radius: 12px; overflow: hidden; pointer-events: auto; }
-
-    .players-drawer {
-      position: absolute; top: 14px; left: 14px; width: 186px; max-height: 180px;
-      padding: 10px 12px; overflow-y: auto; font-size: 0.78rem;
+    /* Chat Drawer */
+    .chat-drawer {
+      position: absolute; top: 66px; left: 14px; width: 310px; max-width: calc(100vw - 28px);
+      height: 290px; display: flex; flex-direction: column; overflow: hidden;
+      transition: transform 0.2s, opacity 0.2s;
     }
-    .players-drawer h3 { font-size: 0.75rem; color: #94a3b8; margin-bottom: 6px; letter-spacing: 0.6px; }
-    .p-item { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-    .p-speak { color: #4ade80; font-weight: 600; }
-
-    /* Mobile Touch Controls */
-    .mobile-controls {
-      position: fixed; bottom: 136px; left: 16px; right: 16px;
-      display: none; justify-content: space-between; align-items: flex-end;
-      pointer-events: none; z-index: 20;
+    .chat-drawer.collapsed { height: auto; }
+    .chat-head {
+      padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,0.1);
+      display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; font-weight: 600;
     }
-    #joy-base {
-      position: relative; width: 122px; height: 122px; border-radius: 50%;
+    .chat-messages {
+      flex: 1; padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+      touch-action: pan-y;
+    }
+    .msg {
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 9px; padding: 7px 10px; font-size: 0.82rem; word-break: break-word;
+    }
+    .msg .who { font-weight: 700; font-size: 0.76rem; margin-bottom: 2px; }
+    .msg img {
+      margin-top: 6px; max-width: 100%; max-height: 170px; border-radius: 8px;
+      display: block; cursor: pointer; border: 1px solid rgba(255,255,255,0.14);
+    }
+
+    /* Mobile Controls */
+    .mobile-pad {
+      position: fixed; bottom: 138px; left: 16px; right: 16px;
+      display: none; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 20;
+    }
+    #joy-zone {
+      position: relative; width: 120px; height: 120px; border-radius: 50%;
       background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.22); pointer-events: auto;
     }
-    #joy-stick {
-      position: absolute; top: 40px; left: 40px; width: 42px; height: 42px; border-radius: 50%;
-      background: rgba(251, 191, 36, 0.8); border: 1.5px solid #fff; pointer-events: none;
+    #joy-knob {
+      position: absolute; top: 39px; left: 39px; width: 42px; height: 42px; border-radius: 50%;
+      background: rgba(251,191,36,0.85); border: 1.5px solid #fff; pointer-events: none;
     }
-    .mob-btns { display: flex; flex-direction: column; gap: 10px; pointer-events: auto; }
-    .round-btn {
-      width: 60px; height: 60px; border-radius: 50%; font-size: 0.74rem; font-weight: 700;
+    .mob-col { display: flex; flex-direction: column; gap: 9px; pointer-events: auto; }
+    .mob-btn {
+      width: 58px; height: 58px; border-radius: 50%; font-size: 0.72rem; font-weight: 700;
       display: flex; align-items: center; justify-content: center; text-align: center;
     }
     @media (pointer: coarse), (max-width: 860px) {
-      .mobile-controls { display: flex; }
-      .players-drawer { display: none; }
-      .top-center { top: 68px; }
-      .hud-right { top: 14px; right: 10px; }
-      #minimap { width: 88px; height: 88px; }
+      .mobile-pad { display: flex; }
+      .top-bar { top: 68px; }
+      .chat-drawer { top: 124px; height: 205px; width: 255px; }
     }
 
-    /* Bottom Bar */
+    /* Bottom Dock */
     .bottom-dock {
       position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
-      width: 95vw; max-width: 680px; display: flex; flex-direction: column; gap: 7px; pointer-events: none;
+      width: 95vw; max-width: 720px; display: flex; flex-direction: column; gap: 7px; pointer-events: none;
     }
-    .chat-box { display: flex; gap: 6px; pointer-events: auto; }
-    .chat-box input {
+    .input-row { display: flex; gap: 6px; pointer-events: auto; align-items: center; }
+    .input-row input {
       flex: 1; padding: 10px 13px; border-radius: 10px;
-      background: rgba(8, 13, 12, 0.9); border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(8,12,11,0.92); border: 1px solid rgba(255,255,255,0.18);
       color: #fff; font-size: 0.9rem; outline: none;
     }
-    .chat-box input:focus { border-color: #fbbf24; }
-    .action-bar { display: flex; gap: 6px; padding: 7px 10px; flex-wrap: wrap; justify-content: center; }
+    .input-row input:focus { border-color: #fbbf24; }
+    .preview-chip {
+      display: none; align-items: center; gap: 6px; padding: 4px 8px;
+      font-size: 0.76rem; color: #fde68a; pointer-events: auto;
+    }
+    .toolbar { display: flex; gap: 6px; padding: 7px 10px; flex-wrap: wrap; justify-content: center; }
 
     button {
-      background: #14201d; color: #f8fafc; border: 1px solid rgba(255,255,255,0.18);
-      padding: 8px 13px; border-radius: 9px; font-size: 0.83rem; font-weight: 600; cursor: pointer;
+      background: #13201c; color: #f8fafc; border: 1px solid rgba(255,255,255,0.18);
+      padding: 8px 12px; border-radius: 9px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
     }
-    button:hover { background: #1f332e; border-color: #fff; }
+    button:hover { background: #1d322c; border-color: #fff; }
     button:active { transform: scale(0.96); }
-    button.mic-live { background: #15803d; border-color: #86efac; }
+    button.live { background: #15803d; border-color: #86efac; }
     button.gold { border-color: #fbbf24; color: #fde68a; }
 
-    /* Fortune Toast */
-    #fortune-toast {
-      position: fixed; top: 122px; left: 50%; transform: translateX(-50%);
-      padding: 12px 18px; max-width: 90vw; text-align: center;
-      display: none; z-index: 30; border-color: rgba(251,191,36,0.5);
+    /* Lobby / Name & Room Modal */
+    #lobby-modal {
+      position: fixed; inset: 0; overflow: hidden;
+      display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px;
     }
-
-    /* Login Modal */
-    #login-modal {
-      position: fixed; inset: 0; background: rgba(4, 7, 6, 0.93);
-      display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    #lobby-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .lobby-card {
+      position: relative; z-index: 2; width: 100%; max-width: 410px; padding: 28px 24px;
+      background: rgba(7, 11, 10, 0.84); border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 16px; backdrop-filter: blur(16px);
     }
-    .modal { width: 100%; max-width: 370px; padding: 26px; text-align: center; }
-    .modal h2 { font-size: 1.25rem; margin-bottom: 6px; }
-    .modal p { font-size: 0.84rem; color: #94a3b8; margin-bottom: 16px; }
-    .modal input {
-      width: 100%; padding: 11px 13px; border-radius: 9px; margin-bottom: 14px;
-      background: #060a09; border: 1px solid rgba(255,255,255,0.2); color: #fff; outline: none;
+    .lobby-tag { font-size: 0.74rem; letter-spacing: 1.5px; color: #fbbf24; font-weight: 700; margin-bottom: 6px; }
+    .lobby-card h2 { font-size: 1.45rem; margin-bottom: 6px; }
+    .lobby-card p { font-size: 0.84rem; color: #94a3b8; margin-bottom: 18px; }
+    .field { margin-bottom: 13px; }
+    .field label { display: block; font-size: 0.78rem; color: #cbd5e1; margin-bottom: 5px; }
+    .field input {
+      width: 100%; padding: 11px 13px; border-radius: 10px;
+      background: rgba(4, 7, 6, 0.9); border: 1px solid rgba(255,255,255,0.18);
+      color: #fff; font-size: 0.94rem; outline: none;
     }
-    .swatches { display: flex; gap: 8px; justify-content: center; margin-bottom: 18px; }
-    .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+    .field input:focus { border-color: #fbbf24; }
+    .room-row { display: flex; gap: 8px; }
+    .swatches { display: flex; gap: 9px; margin: 14px 0 18px; }
+    .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
     .swatch.active { border-color: #fff; transform: scale(1.12); }
-    .join-btn { width: 100%; background: #fbbf24; color: #090d0c; font-weight: 700; padding: 11px; }
+    .enter-btn { width: 100%; padding: 12px; background: #fbbf24; color: #070b0a; font-weight: 800; font-size: 0.95rem; }
+
+    /* Lightbox */
+    #lightbox {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 90;
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    #lightbox img { max-width: 92vw; max-height: 86vh; border-radius: 12px; border: 1px solid rgba(255,255,255,0.25); }
   </style>
 </head>
 <body>
 
-  <div id="login-modal">
-    <div class="card modal">
-      <h2>ลานวัดข้ามปี 2027</h2>
-      <p>เลือกสีชุดและชื่อเล่น เข้าเดินบนสนามหญ้า ไหว้ขอพร ปล่อยโคม และเปิดไมค์คุยกับเพื่อน</p>
-      <input type="text" id="name-input" placeholder="ชื่อเล่นของคุณ..." maxlength="15">
+  <!-- หน้าใส่ชื่อ + สร้าง/เข้าห้องส่วนตัว (มีอนิเมชั่นฉากหลัง) -->
+  <div id="lobby-modal">
+    <canvas id="lobby-bg"></canvas>
+    <div class="lobby-card">
+      <div class="lobby-tag">2027 PRIVATE LOUNGE</div>
+      <h2>เข้าสู่ลานวัด & ห้องคุยส่วนตัว</h2>
+      <p>ใส่ชื่อ เลือกรหัสห้องเพื่อคุยเฉพาะกลุ่ม ส่งรูปเห็นได้ และเปิดไมค์ตามระยะตัวละคร</p>
+
+      <div class="field">
+        <label>ชื่อเล่นของคุณ</label>
+        <input type="text" id="lobby-name" placeholder="เช่น Bang Jeud" maxlength="15">
+      </div>
+
+      <div class="field">
+        <label>รหัสห้องส่วนตัว (ว่างไว้ = ห้องรวม MAIN)</label>
+        <div class="room-row">
+          <input type="text" id="lobby-room" placeholder="เช่น VIP2027" maxlength="12">
+          <button type="button" id="gen-room-btn" class="gold">สุ่มห้อง</button>
+        </div>
+      </div>
+
       <div class="swatches">
         <div class="swatch active" data-c="#38bdf8" style="background:#38bdf8"></div>
         <div class="swatch" data-c="#f43f5e" style="background:#f43f5e"></div>
@@ -134,56 +178,64 @@
         <div class="swatch" data-c="#a855f7" style="background:#a855f7"></div>
         <div class="swatch" data-c="#ec4899" style="background:#ec4899"></div>
       </div>
-      <button class="join-btn" id="join-btn">เข้าสู่ลานวัด</button>
+
+      <button class="enter-btn" id="enter-btn">เข้าห้องเลย</button>
     </div>
   </div>
 
   <canvas id="gameCanvas"></canvas>
 
-  <div class="card" id="fortune-toast"></div>
-
-  <div class="mobile-controls">
-    <div id="joy-base"><div id="joy-stick"></div></div>
-    <div class="mob-btns">
-      <button class="card round-btn" id="mob-mic">ไมค์<br>ปิด</button>
-      <button class="card round-btn gold" id="mob-wish">ปล่อย<br>โคม</button>
-      <button class="card round-btn" id="mob-fw">จุดพลุ</button>
+  <div class="mobile-pad">
+    <div id="joy-zone"><div id="joy-knob"></div></div>
+    <div class="mob-col">
+      <button class="glass mob-btn" id="mob-mic">ไมค์<br>ปิด</button>
+      <button class="glass mob-btn gold" id="mob-wish">ปล่อย<br>โคม</button>
+      <button class="glass mob-btn" id="mob-fw">จุดพลุ</button>
     </div>
   </div>
 
   <div class="ui-layer">
-    <div class="card players-drawer">
-      <h3>ผู้ร่วมงานใกล้เคียง</h3>
-      <div id="player-list"></div>
-    </div>
-
-    <div class="card top-center">
-      <h1>COUNTDOWN 2027 • TEMPLE PLAZA</h1>
+    <div class="glass top-bar">
+      <h1 id="room-title">ROOM: MAIN</h1>
       <p id="countdown">กำลังนับถอยหลัง...</p>
     </div>
 
-    <div class="hud-right">
-      <div class="status-row">
-        <div class="card pill"><span class="dot off" id="mic-dot"></span><span id="mic-label">ไมค์ปิด</span></div>
-        <div class="card pill"><span class="dot"></span><span id="count-label">1 คน</span></div>
+    <div class="top-right">
+      <div class="glass pill"><span class="dot off" id="mic-dot"></span><span id="mic-text">ไมค์ปิด</span></div>
+      <div class="glass pill"><span class="dot"></span><span id="online-text">1 คน</span></div>
+      <button class="glass" id="switch-room-btn">เปลี่ยนห้อง</button>
+    </div>
+
+    <div class="glass chat-drawer" id="chat-drawer">
+      <div class="chat-head">
+        <span>แชทในห้อง (รองรับรูปภาพ)</span>
+        <button id="toggle-chat-btn" style="padding:3px 8px;font-size:0.72rem;">ย่อ</button>
       </div>
-      <canvas id="minimap" class="card" width="124" height="124"></canvas>
+      <div class="chat-messages" id="chat-messages"></div>
     </div>
 
     <div class="bottom-dock">
-      <div class="chat-box">
-        <input type="text" id="chat-input" placeholder="พิมพ์ข้อความหรือคำอวยพร..." maxlength="60">
+      <div class="glass preview-chip" id="preview-chip">
+        <span id="preview-name">แนบรูปแล้ว</span>
+        <button id="clear-img-btn" style="padding:2px 7px;font-size:0.72rem;">เอาออก</button>
+      </div>
+      <div class="input-row">
+        <input type="file" id="img-input" accept="image/*" hidden>
+        <button id="pick-img-btn" class="gold">เลือกรูป</button>
+        <input type="text" id="chat-input" placeholder="พิมพ์ข้อความในห้องส่วนตัว..." maxlength="180">
         <button id="send-btn">ส่ง</button>
       </div>
-      <div class="card action-bar">
+      <div class="glass toolbar">
         <button id="mic-btn">เปิดไมค์คุย</button>
-        <button class="gold" id="wish-btn">ไหว้ขอพร & ปล่อยโคม</button>
+        <button class="gold" id="wish-btn">ปล่อยโคมขอพร</button>
         <button id="fw-btn">จุดพลุ (Space)</button>
         <button id="wai-btn">ยกมือไหว้</button>
-        <button id="sfx-btn">เสียง: เปิด</button>
+        <button id="copy-room-btn">คัดลอกรหัสห้อง</button>
       </div>
     </div>
   </div>
+
+  <div id="lightbox"><img id="lightbox-img" alt="preview"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="game.js"></script>
