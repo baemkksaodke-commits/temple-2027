@@ -12,153 +12,141 @@ const io = new Server(server, {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const rooms = {};
-const palette = ['#64748b', '#94a3b8', '#d97706', '#4d7c0f', '#0284c7', '#b45309'];
-
-function ensureRoom(code) {
-  const clean = String(code || 'MAIN').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'MAIN';
-  if (!rooms[clean]) rooms[clean] = { players: {}, lanterns: [], messages: [] };
-  return { code: clean, room: rooms[clean] };
-}
+const players = {};
+const lanterns = [];
+const palette = ['#4d88a8', '#b84a62', '#c88a32', '#478c68', '#7c639e', '#a85d79'];
+const fortunes = [
+  'โชคดีรับต้นปี การงานราบรื่น ผู้ใหญ่เมตตา',
+  'การเงินคล่องตัว มีจังหวะดีให้ขยับขยาย',
+  'สุขภาพแข็งแรง จิตใจสงบ คนรอบข้างสนับสนุน',
+  'เดินทางปลอดภัย แคล้วคลาด มีข่าวดีที่รอคอย'
+];
 
 io.on('connection', (socket) => {
-  let currentRoom = 'MAIN';
+  const player = {
+    id: socket.id,
+    name: `Guest_${socket.id.slice(0, 4)}`,
+    color: palette[Math.floor(Math.random() * palette.length)],
+    x: (Math.random() - 0.5) * 200,
+    z: 220 + (Math.random() - 0.5) * 80,
+    facing: -Math.PI / 2,
+    walkPhase: 0,
+    moving: false,
+    isSpeaking: false,
+    talkLevel: 0,
+    emote: null,
+    emoteUntil: 0,
+    chatMsg: '',
+    chatTime: 0
+  };
 
-  socket.on('joinRoom', ({ name, color, roomCode }) => {
-    const { code, room } = ensureRoom(roomCode);
+  players[socket.id] = player;
 
-    if (rooms[currentRoom] && rooms[currentRoom].players[socket.id]) {
-      delete rooms[currentRoom].players[socket.id];
-      socket.leave(currentRoom);
-      io.to(currentRoom).emit('playerLeft', socket.id);
+  socket.emit('initState', {
+    players,
+    lanterns: lanterns.slice(-30)
+  });
+  socket.broadcast.emit('newPlayer', player);
+
+  socket.on('setProfile', ({ name, color }) => {
+    const p = players[socket.id];
+    if (!p) return;
+    if (typeof name === 'string' && name.trim()) {
+      p.name = name.trim().slice(0, 15);
     }
-
-    currentRoom = code;
-    socket.join(currentRoom);
-
-    const player = {
-      id: socket.id,
-      room: currentRoom,
-      name: String(name || `Guest_${socket.id.slice(0, 4)}`).trim().slice(0, 15) || 'Guest',
-      color: color || palette[Math.floor(Math.random() * palette.length)],
-      x: (Math.random() - 0.5) * 240,
-      z: 240 + (Math.random() - 0.5) * 100,
-      facing: -Math.PI / 2,
-      walkPhase: 0,
-      moving: false,
-      isSpeaking: false,
-      emote: null,
-      emoteUntil: 0,
-      bubble: '',
-      bubbleUntil: 0
-    };
-
-    room.players[socket.id] = player;
-
-    socket.emit('roomJoined', {
-      roomCode: currentRoom,
-      players: room.players,
-      lanterns: room.lanterns.slice(-30),
-      messages: room.messages.slice(-30)
-    });
-    socket.to(currentRoom).emit('playerJoined', player);
+    if (typeof color === 'string' && color) {
+      p.color = color;
+    }
+    io.emit('playerUpdated', p);
   });
 
   socket.on('move', (data) => {
-    const room = rooms[currentRoom];
-    const p = room && room.players[socket.id];
-    if (!p) return;
+    const p = players[socket.id];
+    if (!p || !data) return;
     Object.assign(p, {
-      x: data.x,
-      z: data.z,
-      facing: data.facing ?? p.facing,
-      walkPhase: data.walkPhase ?? p.walkPhase,
+      x: Number(data.x) || p.x,
+      z: Number(data.z) || p.z,
+      facing: typeof data.facing === 'number' ? data.facing : p.facing,
+      walkPhase: typeof data.walkPhase === 'number' ? data.walkPhase : p.walkPhase,
       moving: Boolean(data.moving)
     });
-    socket.to(currentRoom).emit('playerMoved', p);
+    socket.broadcast.emit('playerMoved', p);
   });
 
   socket.on('emote', (type) => {
-    const room = rooms[currentRoom];
-    const p = room && room.players[socket.id];
+    const p = players[socket.id];
     if (!p) return;
     p.emote = type;
     p.emoteUntil = Date.now() + 2600;
-    io.to(currentRoom).emit('playerEmote', { id: socket.id, emote: type, emoteUntil: p.emoteUntil });
+    io.emit('playerEmote', { id: socket.id, emote: p.emote, emoteUntil: p.emoteUntil });
   });
 
-  socket.on('chatMessage', ({ text, image }) => {
-    const room = rooms[currentRoom];
-    const p = room && room.players[socket.id];
+  socket.on('chat', (msg) => {
+    const p = players[socket.id];
     if (!p) return;
-
-    const cleanText = String(text || '').trim().slice(0, 180);
-    const hasImage = typeof image === 'string' && image.startsWith('data:image/') && image.length < 2_500_000;
-    if (!cleanText && !hasImage) return;
-
-    const msg = {
-      id: `${socket.id}-${Date.now()}`,
-      senderId: socket.id,
-      senderName: p.name,
-      color: p.color,
-      text: cleanText,
-      image: hasImage ? image : null,
-      time: Date.now()
-    };
-
-    room.messages.push(msg);
-    if (room.messages.length > 60) room.messages.shift();
-
-    if (cleanText) {
-      p.bubble = cleanText.slice(0, 50);
-      p.bubbleUntil = Date.now() + 6000;
-    }
-
-    io.to(currentRoom).emit('chatMessage', { msg, bubble: p.bubble, bubbleUntil: p.bubbleUntil, senderId: socket.id });
+    const clean = String(msg || '').trim().slice(0, 60);
+    if (!clean) return;
+    p.chatMsg = clean;
+    p.chatTime = Date.now() + 6000;
+    io.emit('playerChat', { id: socket.id, msg: p.chatMsg, chatTime: p.chatTime });
   });
 
   socket.on('makeWish', (wishText) => {
-    const room = rooms[currentRoom];
-    const p = room && room.players[socket.id];
+    const p = players[socket.id];
     if (!p) return;
-
+    const cleanWish = String(wishText || 'ขอให้ปี 2027 โชคดีทั้งปี').trim().slice(0, 34);
     const lantern = {
       id: `${socket.id}-${Date.now()}`,
       x: p.x + (Math.random() - 0.5) * 50,
       y: p.z - 20,
       vy: -0.8 - Math.random() * 0.4,
       drift: (Math.random() - 0.5) * 0.35,
-      wish: String(wishText || 'ขอให้ปี 2027 ราบรื่น').trim().slice(0, 34),
+      wish: cleanWish,
       owner: p.name,
       alpha: 1
     };
-    room.lanterns.push(lantern);
-    if (room.lanterns.length > 70) room.lanterns.shift();
-    io.to(currentRoom).emit('lanternCreated', lantern);
+    lanterns.push(lantern);
+    if (lanterns.length > 70) lanterns.shift();
+    io.emit('lanternCreated', lantern);
+    const fortune = fortunes[Math.floor(Math.random() * fortunes.length)];
+    socket.emit('fortuneResult', { wish: cleanWish, fortune });
   });
 
-  socket.on('launchFirework', (pos) => io.to(currentRoom).emit('fireworkLaunched', pos));
+  socket.on('launchFirework', (pos) => {
+    io.emit('fireworkLaunched', {
+      x: Number(pos?.x) || 0,
+      y: Number(pos?.y) || -140
+    });
+  });
+
+  socket.on('speaking', (payload) => {
+    const p = players[socket.id];
+    if (!p) return;
+    if (typeof payload === 'boolean') {
+      p.isSpeaking = payload;
+      p.talkLevel = payload ? 0.65 : 0;
+    } else {
+      p.isSpeaking = Boolean(payload?.isSpeaking);
+      p.talkLevel = Math.max(0, Math.min(1, Number(payload?.talkLevel) || 0));
+    }
+    socket.broadcast.emit('playerSpeaking', {
+      id: socket.id,
+      isSpeaking: p.isSpeaking,
+      talkLevel: p.talkLevel
+    });
+  });
 
   socket.on('voice-offer', (d) => io.to(d.to).emit('voice-offer', { from: socket.id, offer: d.offer }));
   socket.on('voice-answer', (d) => io.to(d.to).emit('voice-answer', { from: socket.id, answer: d.answer }));
   socket.on('voice-ice', (d) => io.to(d.to).emit('voice-ice', { from: socket.id, candidate: d.candidate }));
 
-  socket.on('speaking', (status) => {
-    const room = rooms[currentRoom];
-    const p = room && room.players[socket.id];
-    if (!p) return;
-    p.isSpeaking = Boolean(status);
-    socket.to(currentRoom).emit('playerSpeaking', { id: socket.id, isSpeaking: p.isSpeaking });
-  });
-
   socket.on('disconnect', () => {
-    const room = rooms[currentRoom];
-    if (room && room.players[socket.id]) {
-      delete room.players[socket.id];
-      io.to(currentRoom).emit('playerLeft', socket.id);
+    if (players[socket.id]) {
+      delete players[socket.id];
+      io.emit('playerDisconnected', socket.id);
     }
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Plaza server running on ${PORT}`));
+server.listen(PORT, () => console.log(`Temple Plaza running on ${PORT}`));
