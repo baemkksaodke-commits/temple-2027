@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>2027 วัดลานหญ้าข้ามปี - Voice Plaza</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: #050908; color: #f8fafc; overflow: hidden; user-select: none; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    .ui-layer { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    .card {
+      background: rgba(8, 13, 12, 0.84);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      backdrop-filter: blur(10px);
+      pointer-events: auto;
+    }
+
+    .top-center {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      padding: 9px 22px; text-align: center; width: max-content; max-width: 90vw;
+    }
+    .top-center h1 { font-size: 0.95rem; letter-spacing: 1.5px; font-weight: 700; }
+    .top-center p { font-size: 0.82rem; color: #fbbf24; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .hud-right {
+      position: absolute; top: 14px; right: 14px;
+      display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+    }
+    .status-row { display: flex; gap: 6px; pointer-events: auto; }
+    .pill { padding: 7px 11px; font-size: 0.78rem; display: flex; align-items: center; gap: 6px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+    .dot.off { background: #f59e0b; }
+
+    #minimap { width: 124px; height: 124px; border-radius: 12px; overflow: hidden; pointer-events: auto; }
+
+    .players-drawer {
+      position: absolute; top: 14px; left: 14px; width: 186px; max-height: 180px;
+      padding: 10px 12px; overflow-y: auto; font-size: 0.78rem;
+    }
+    .players-drawer h3 { font-size: 0.75rem; color: #94a3b8; margin-bottom: 6px; letter-spacing: 0.6px; }
+    .p-item { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .p-speak { color: #4ade80; font-weight: 600; }
+
+    /* Mobile Touch Controls */
+    .mobile-controls {
+      position: fixed; bottom: 136px; left: 16px; right: 16px;
+      display: none; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 20;
+    }
+    #joy-base {
+      position: relative; width: 122px; height: 122px; border-radius: 50%;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.22); pointer-events: auto;
+    }
+    #joy-stick {
+      position: absolute; top: 40px; left: 40px; width: 42px; height: 42px; border-radius: 50%;
+      background: rgba(251, 191, 36, 0.8); border: 1.5px solid #fff; pointer-events: none;
+    }
+    .mob-btns { display: flex; flex-direction: column; gap: 10px; pointer-events: auto; }
+    .round-btn {
+      width: 60px; height: 60px; border-radius: 50%; font-size: 0.74rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+    }
+    @media (pointer: coarse), (max-width: 860px) {
+      .mobile-controls { display: flex; }
+      .players-drawer { display: none; }
+      .top-center { top: 68px; }
+      .hud-right { top: 14px; right: 10px; }
+      #minimap { width: 88px; height: 88px; }
+    }
+
+    /* Bottom Bar */
+    .bottom-dock {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      width: 95vw; max-width: 680px; display: flex; flex-direction: column; gap: 7px; pointer-events: none;
+    }
+    .chat-box { display: flex; gap: 6px; pointer-events: auto; }
+    .chat-box input {
+      flex: 1; padding: 10px 13px; border-radius: 10px;
+      background: rgba(8, 13, 12, 0.9); border: 1px solid rgba(255,255,255,0.18);
+      color: #fff; font-size: 0.9rem; outline: none;
+    }
+    .chat-box input:focus { border-color: #fbbf24; }
+    .action-bar { display: flex; gap: 6px; padding: 7px 10px; flex-wrap: wrap; justify-content: center; }
+
+    button {
+      background: #14201d; color: #f8fafc; border: 1px solid rgba(255,255,255,0.18);
+      padding: 8px 13px; border-radius: 9px; font-size: 0.83rem; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #1f332e; border-color: #fff; }
+    button:active { transform: scale(0.96); }
+    button.mic-live { background: #15803d; border-color: #86efac; }
+    button.gold { border-color: #fbbf24; color: #fde68a; }
+
+    /* Fortune Toast */
+    #fortune-toast {
+      position: fixed; top: 122px; left: 50%; transform: translateX(-50%);
+      padding: 12px 18px; max-width: 90vw; text-align: center;
+      display: none; z-index: 30; border-color: rgba(251,191,36,0.5);
+    }
+
+    /* Login Modal */
+    #login-modal {
+      position: fixed; inset: 0; background: rgba(4, 7, 6, 0.93);
+      display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    .modal { width: 100%; max-width: 370px; padding: 26px; text-align: center; }
+    .modal h2 { font-size: 1.25rem; margin-bottom: 6px; }
+    .modal p { font-size: 0.84rem; color: #94a3b8; margin-bottom: 16px; }
+    .modal input {
+      width: 100%; padding: 11px 13px; border-radius: 9px; margin-bottom: 14px;
+      background: #060a09; border: 1px solid rgba(255,255,255,0.2); color: #fff; outline: none;
+    }
+    .swatches { display: flex; gap: 8px; justify-content: center; margin-bottom: 18px; }
+    .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+    .swatch.active { border-color: #fff; transform: scale(1.12); }
+    .join-btn { width: 100%; background: #fbbf24; color: #090d0c; font-weight: 700; padding: 11px; }
+  </style>
+</head>
+<body>
+
+  <div id="login-modal">
+    <div class="card modal">
+      <h2>ลานวัดข้ามปี 2027</h2>
+      <p>เลือกสีชุดและชื่อเล่น เข้าเดินบนสนามหญ้า ไหว้ขอพร ปล่อยโคม และเปิดไมค์คุยกับเพื่อน</p>
+      <input type="text" id="name-input" placeholder="ชื่อเล่นของคุณ..." maxlength="15">
+      <div class="swatches">
+        <div class="swatch active" data-c="#38bdf8" style="background:#38bdf8"></div>
+        <div class="swatch" data-c="#f43f5e" style="background:#f43f5e"></div>
+        <div class="swatch" data-c="#f59e0b" style="background:#f59e0b"></div>
+        <div class="swatch" data-c="#10b981" style="background:#10b981"></div>
+        <div class="swatch" data-c="#a855f7" style="background:#a855f7"></div>
+        <div class="swatch" data-c="#ec4899" style="background:#ec4899"></div>
+      </div>
+      <button class="join-btn" id="join-btn">เข้าสู่ลานวัด</button>
+    </div>
+  </div>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="card" id="fortune-toast"></div>
+
+  <div class="mobile-controls">
+    <div id="joy-base"><div id="joy-stick"></div></div>
+    <div class="mob-btns">
+      <button class="card round-btn" id="mob-mic">ไมค์<br>ปิด</button>
+      <button class="card round-btn gold" id="mob-wish">ปล่อย<br>โคม</button>
+      <button class="card round-btn" id="mob-fw">จุดพลุ</button>
+    </div>
+  </div>
+
+  <div class="ui-layer">
+    <div class="card players-drawer">
+      <h3>ผู้ร่วมงานใกล้เคียง</h3>
+      <div id="player-list"></div>
+    </div>
+
+    <div class="card top-center">
+      <h1>COUNTDOWN 2027 • TEMPLE PLAZA</h1>
+      <p id="countdown">กำลังนับถอยหลัง...</p>
+    </div>
+
+    <div class="hud-right">
+      <div class="status-row">
+        <div class="card pill"><span class="dot off" id="mic-dot"></span><span id="mic-label">ไมค์ปิด</span></div>
+        <div class="card pill"><span class="dot"></span><span id="count-label">1 คน</span></div>
+      </div>
+      <canvas id="minimap" class="card" width="124" height="124"></canvas>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="chat-box">
+        <input type="text" id="chat-input" placeholder="พิมพ์ข้อความหรือคำอวยพร..." maxlength="60">
+        <button id="send-btn">ส่ง</button>
+      </div>
+      <div class="card action-bar">
+        <button id="mic-btn">เปิดไมค์คุย</button>
+        <button class="gold" id="wish-btn">ไหว้ขอพร & ปล่อยโคม</button>
+        <button id="fw-btn">จุดพลุ (Space)</button>
+        <button id="wai-btn">ยกมือไหว้</button>
+        <button id="sfx-btn">เสียง: เปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
