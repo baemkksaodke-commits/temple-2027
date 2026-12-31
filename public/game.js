@@ -1,99 +1,119 @@
 const socket = io();
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
-const miniCanvas = document.getElementById('minimap');
-const mctx = miniCanvas.getContext('2d');
+const lobbyCanvas = document.getElementById('lobby-bg');
+const lctx = lobbyCanvas.getContext('2d');
 
-let width = canvas.width = window.innerWidth;
-let height = canvas.height = window.innerHeight;
+let width = canvas.width = lobbyCanvas.width = window.innerWidth;
+let height = canvas.height = lobbyCanvas.height = window.innerHeight;
 
 let myId = null;
 let myName = 'Player';
 let myColor = '#38bdf8';
+let currentRoom = 'MAIN';
+let pendingImageData = null;
+
 let localStream = null;
 let isMicOn = false;
-let sfxOn = true;
+let audioCtx = null;
 
 const players = {};
 const lanterns = [];
 const peers = {};
 const audios = {};
-const camera = { x: 0, y: 200 };
+const camera = { x: 0, y: 210 };
 const MAP_W = 2200;
 const MAP_H = 1700;
 const VOICE_RANGE = 440;
 
+// --- อนิเมชั่นฉากหลังหน้าใส่ชื่อ ---
+const lobbyParticles = Array.from({ length: 75 }, () => ({
+  x: Math.random() * width,
+  y: Math.random() * height,
+  r: Math.random() * 2.4 + 0.8,
+  vy: -0.4 - Math.random() * 1.1,
+  hue: [42, 199, 346, 152][Math.floor(Math.random() * 4)]
+}));
+
+function drawLobbyBg() {
+  if (document.getElementById('lobby-modal').style.display === 'none') return;
+  requestAnimationFrame(drawLobbyBg);
+  lctx.fillStyle = 'rgba(5, 9, 8, 0.25)';
+  lctx.fillRect(0, 0, width, height);
+  lobbyParticles.forEach((p) => {
+    p.y += p.vy;
+    if (p.y < -10) { p.y = height + 10; p.x = Math.random() * width; }
+    lctx.beginPath();
+    lctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    lctx.fillStyle = `hsla(${p.hue}, 95%, 65%, 0.75)`;
+    lctx.fill();
+  });
+}
+drawLobbyBg();
+
 // --- เสียงพลุ ---
-let actx = null;
-function boomSound() {
-  if (!sfxOn) return;
+function playBoom() {
   try {
-    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
-    const len = Math.floor(actx.sampleRate * 0.45);
-    const buf = actx.createBuffer(1, len, actx.sampleRate);
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const len = Math.floor(audioCtx.sampleRate * 0.42);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (actx.sampleRate * 0.13));
-    const src = actx.createBufferSource(); src.buffer = buf;
-    const flt = actx.createBiquadFilter(); flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(680, actx.currentTime);
-    flt.frequency.exponentialRampToValueAtTime(80, actx.currentTime + 0.45);
-    const g = actx.createGain(); g.gain.setValueAtTime(0.18, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.45);
-    src.connect(flt); flt.connect(g); g.connect(actx.destination); src.start();
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.12));
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const flt = audioCtx.createBiquadFilter(); flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(650, audioCtx.currentTime);
+    flt.frequency.exponentialRampToValueAtTime(85, audioCtx.currentTime + 0.42);
+    const g = audioCtx.createGain(); g.gain.setValueAtTime(0.16, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.42);
+    src.connect(flt); flt.connect(g); g.connect(audioCtx.destination); src.start();
   } catch (_) {}
 }
-
-document.getElementById('sfx-btn').addEventListener('click', (e) => {
-  sfxOn = !sfxOn;
-  e.target.innerText = sfxOn ? 'เสียง: เปิด' : 'เสียง: ปิด';
-});
 
 // --- พลุ & หญ้า ---
 const fireworks = [];
 const sparks = [];
-const grassTufts = Array.from({ length: 420 }, () => ({
+const grass = Array.from({ length: 420 }, () => ({
   x: (Math.random() - 0.5) * (MAP_W - 140),
   y: (Math.random() - 0.5) * (MAP_H - 140),
-  tilt: (Math.random() - 0.5) * 0.4,
   h: 7 + Math.random() * 7
 }));
 
-function spawnFirework(tx, ty, play = true) {
+function spawnFw(tx, ty, boom = true) {
   const sx = tx + (Math.random() - 0.5) * 160;
   const sy = ty + 420;
   const hue = Math.floor(Math.random() * 360);
-  fireworks.push({ x: sx, y: sy, ty, vx: (tx - sx) * 0.03, vy: -10.5 - Math.random() * 2.5, hue, play });
+  fireworks.push({ x: sx, y: sy, ty, vx: (tx - sx) * 0.03, vy: -10.5 - Math.random() * 2.4, hue, boom });
 }
 
-function explode(x, y, hue, play) {
-  if (play) boomSound();
-  for (let i = 0; i < 95; i++) {
-    const a = (Math.PI * 2 / 95) * i + (Math.random() - 0.5) * 0.2;
-    const sp = Math.random() * 6.2 + 1.3;
+function explodeFw(x, y, hue, boom) {
+  if (boom) playBoom();
+  for (let i = 0; i < 90; i++) {
+    const a = (Math.PI * 2 / 90) * i + (Math.random() - 0.5) * 0.2;
+    const sp = Math.random() * 6 + 1.3;
     sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, hue: hue + (Math.random() * 36 - 18), alpha: 1, decay: 0.013 + Math.random() * 0.01, trail: [] });
   }
 }
 
-setInterval(() => spawnFirework((Math.random() - 0.5) * 1400, (Math.random() - 0.5) * 900, false), 1400);
+setInterval(() => spawnFw((Math.random() - 0.5) * 1400, (Math.random() - 0.5) * 900, false), 1450);
 
-function launchMyFirework() {
+function launchMyFw() {
   const me = players[myId];
   socket.emit('launchFirework', { x: me ? me.x + (Math.random() - 0.5) * 180 : 0, y: me ? me.z - 170 : -140 });
 }
 
-document.getElementById('fw-btn').addEventListener('click', launchMyFirework);
-document.getElementById('mob-fw').addEventListener('click', launchMyFirework);
+document.getElementById('fw-btn').addEventListener('click', launchMyFw);
+document.getElementById('mob-fw').addEventListener('click', launchMyFw);
 document.getElementById('wai-btn').addEventListener('click', () => socket.emit('emote', 'wai'));
 
-function makeWish() {
+function releaseWish() {
   const text = document.getElementById('chat-input').value.trim() || 'ขอให้ปี 2027 โชคดีทั้งปี';
   socket.emit('makeWish', text);
   socket.emit('emote', 'wai');
   document.getElementById('chat-input').value = '';
 }
-document.getElementById('wish-btn').addEventListener('click', makeWish);
-document.getElementById('mob-wish').addEventListener('click', makeWish);
+document.getElementById('wish-btn').addEventListener('click', releaseWish);
+document.getElementById('mob-wish').addEventListener('click', releaseWish);
 
 // --- ควบคุม ---
 const keys = {};
@@ -101,25 +121,25 @@ const joy = { x: 0, y: 0 };
 window.addEventListener('keydown', (e) => {
   if (document.activeElement.tagName === 'INPUT') return;
   keys[e.key.toLowerCase()] = true;
-  if (e.code === 'Space') { e.preventDefault(); launchMyFirework(); }
+  if (e.code === 'Space') { e.preventDefault(); launchMyFw(); }
 });
 window.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
 
-const joyBase = document.getElementById('joy-base');
-const joyStick = document.getElementById('joy-stick');
+const joyZone = document.getElementById('joy-zone');
+const joyKnob = document.getElementById('joy-knob');
 let joyActive = false;
-function setJoy(cx, cy) {
-  const r = joyBase.getBoundingClientRect();
+function moveJoy(cx, cy) {
+  const r = joyZone.getBoundingClientRect();
   let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
-  const max = 40, d = Math.hypot(dx, dy);
+  const max = 39, d = Math.hypot(dx, dy);
   if (d > max) { dx = (dx / d) * max; dy = (dy / d) * max; }
-  joyStick.style.transform = `translate(${dx}px,${dy}px)`;
+  joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
   joy.x = dx / max; joy.y = dy / max;
 }
-joyBase.addEventListener('touchstart', (e) => { e.preventDefault(); joyActive = true; setJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
-joyBase.addEventListener('touchmove', (e) => { e.preventDefault(); if (joyActive) setJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
-const resetJoy = () => { joyActive = false; joyStick.style.transform = 'translate(0,0)'; joy.x = 0; joy.y = 0; };
-joyBase.addEventListener('touchend', resetJoy); joyBase.addEventListener('touchcancel', resetJoy);
+joyZone.addEventListener('touchstart', (e) => { e.preventDefault(); joyActive = true; moveJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+joyZone.addEventListener('touchmove', (e) => { e.preventDefault(); if (joyActive) moveJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+const stopJoy = () => { joyActive = false; joyKnob.style.transform = 'translate(0,0)'; joy.x = 0; joy.y = 0; };
+joyZone.addEventListener('touchend', stopJoy); joyZone.addEventListener('touchcancel', stopJoy);
 
 function updateMove() {
   const me = players[myId];
@@ -129,7 +149,6 @@ function updateMove() {
   if (keys['s'] || keys['arrowdown']) vy += 1;
   if (keys['a'] || keys['arrowleft']) vx -= 1;
   if (keys['d'] || keys['arrowright']) vx += 1;
-
   const mag = Math.hypot(vx, vy);
   if (mag > 0.08) {
     const nx = vx / Math.max(1, mag), ny = vy / Math.max(1, mag);
@@ -148,28 +167,99 @@ function updateMove() {
   camera.y += (me.z - camera.y) * 0.12;
 }
 
-// --- แชท ---
-const chatInput = document.getElementById('chat-input');
+// --- แชท + บีบอัดรูปอัตโนมัติ ---
+const imgInput = document.getElementById('img-input');
+const previewChip = document.getElementById('preview-chip');
+
+document.getElementById('pick-img-btn').addEventListener('click', () => imgInput.click());
+document.getElementById('clear-img-btn').addEventListener('click', () => {
+  pendingImageData = null; imgInput.value = ''; previewChip.style.display = 'none';
+});
+
+imgInput.addEventListener('change', () => {
+  const file = imgInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      const maxDim = 720;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      pendingImageData = c.toDataURL('image/jpeg', 0.72);
+      document.getElementById('preview-name').innerText = `แนบรูป: ${file.name.slice(0, 18)}`;
+      previewChip.style.display = 'flex';
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
+
 function sendChat() {
-  const t = chatInput.value.trim();
-  if (!t) return;
-  socket.emit('chat', t);
-  chatInput.value = '';
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text && !pendingImageData) return;
+  socket.emit('chatMessage', { text, image: pendingImageData });
+  input.value = '';
+  pendingImageData = null;
+  imgInput.value = '';
+  previewChip.style.display = 'none';
 }
 document.getElementById('send-btn').addEventListener('click', sendChat);
-chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+document.getElementById('chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+
+function appendMessage(m) {
+  const box = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg';
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.style.color = m.color || '#38bdf8';
+  who.innerText = m.senderName;
+  div.appendChild(who);
+  if (m.text) {
+    const p = document.createElement('div');
+    p.innerText = m.text;
+    div.appendChild(p);
+  }
+  if (m.image) {
+    const im = document.createElement('img');
+    im.src = m.image;
+    im.addEventListener('click', () => {
+      document.getElementById('lightbox-img').src = m.image;
+      document.getElementById('lightbox').style.display = 'flex';
+    });
+    div.appendChild(im);
+  }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+document.getElementById('lightbox').addEventListener('click', () => {
+  document.getElementById('lightbox').style.display = 'none';
+});
+
+document.getElementById('toggle-chat-btn').addEventListener('click', (e) => {
+  const drawer = document.getElementById('chat-drawer');
+  const msgs = document.getElementById('chat-messages');
+  const hidden = msgs.style.display === 'none';
+  msgs.style.display = hidden ? 'flex' : 'none';
+  e.target.innerText = hidden ? 'ย่อ' : 'ขยาย';
+});
 
 // --- WEBRTC VOICE ---
 const rtcCfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 function updateMicUI() {
   document.getElementById('mic-btn').innerText = isMicOn ? 'ไมค์เปิดอยู่ (ปิด)' : 'เปิดไมค์คุย';
-  document.getElementById('mic-btn').classList.toggle('mic-live', isMicOn);
+  document.getElementById('mic-btn').classList.toggle('live', isMicOn);
   document.getElementById('mob-mic').innerHTML = isMicOn ? 'ไมค์<br>เปิด' : 'ไมค์<br>ปิด';
-  document.getElementById('mob-mic').classList.toggle('mic-live', isMicOn);
+  document.getElementById('mob-mic').classList.toggle('live', isMicOn);
   document.getElementById('mic-dot').classList.toggle('off', !isMicOn);
-  document.getElementById('mic-label').innerText = isMicOn ? 'กำลังพูด' : 'ไมค์ปิด';
+  document.getElementById('mic-text').innerText = isMicOn ? 'กำลังพูด' : 'ไมค์ปิด';
 }
-
 async function toggleMic() {
   if (!isMicOn) {
     try {
@@ -209,40 +299,46 @@ async function callPeer(id) {
   socket.emit('voice-offer', { to: id, offer });
 }
 
+function clearPeers() {
+  Object.values(peers).forEach((pc) => pc.close());
+  Object.keys(peers).forEach((k) => delete peers[k]);
+  Object.values(audios).forEach((a) => a.remove());
+  Object.keys(audios).forEach((k) => delete audios[k]);
+}
+
 // --- SOCKET ---
-function renderRoster() {
-  const me = players[myId];
-  const list = Object.values(players).map((p) => {
-    const dist = me ? Math.round(Math.hypot(me.x - p.x, me.z - p.z) / 10) : 0;
-    return `<div class="p-item"><span>${p.name}${p.id === myId ? ' (คุณ)' : ''}</span><span class="${p.isSpeaking ? 'p-speak' : ''}">${p.isSpeaking ? 'พูดอยู่' : dist + 'm'}</span></div>`;
-  }).join('');
-  document.getElementById('player-list').innerHTML = list;
-  document.getElementById('count-label').innerText = `${Object.keys(players).length} คน`;
+function updateOnline() {
+  document.getElementById('online-text').innerText = `${Object.keys(players).length} คน`;
 }
 
 socket.on('connect', () => { myId = socket.id; });
-socket.on('initState', ({ players: list, lanterns: initLanterns }) => {
+socket.on('roomJoined', ({ roomCode, players: list, lanterns: initL, messages }) => {
+  currentRoom = roomCode;
+  document.getElementById('room-title').innerText = `ROOM: ${roomCode}`;
+  clearPeers();
+  Object.keys(players).forEach((k) => delete players[k]);
   Object.assign(players, list);
-  lanterns.push(...initLanterns);
-  renderRoster();
+  lanterns.length = 0;
+  lanterns.push(...initL);
+  const box = document.getElementById('chat-messages');
+  box.innerHTML = '';
+  messages.forEach(appendMessage);
+  updateOnline();
+  if (isMicOn) Object.keys(players).forEach((id) => { if (id !== myId) callPeer(id); });
 });
-socket.on('newPlayer', (p) => { players[p.id] = p; renderRoster(); if (isMicOn) callPeer(p.id); });
-socket.on('playerUpdated', (p) => { if (players[p.id]) Object.assign(players[p.id], p); renderRoster(); });
+
+socket.on('playerJoined', (p) => { players[p.id] = p; updateOnline(); if (isMicOn) callPeer(p.id); });
 socket.on('playerMoved', (p) => { if (players[p.id]) Object.assign(players[p.id], p); });
-socket.on('playerSpeaking', ({ id, isSpeaking }) => { if (players[id]) players[id].isSpeaking = isSpeaking; renderRoster(); });
+socket.on('playerSpeaking', ({ id, isSpeaking }) => { if (players[id]) players[id].isSpeaking = isSpeaking; });
 socket.on('playerEmote', ({ id, emote, emoteUntil }) => { if (players[id]) { players[id].emote = emote; players[id].emoteUntil = emoteUntil; } });
-socket.on('playerChat', ({ id, msg, chatTime }) => { if (players[id]) { players[id].chatMsg = msg; players[id].chatTime = chatTime; } });
-socket.on('lanternCreated', (l) => lanterns.push(l));
-socket.on('fireworkLaunched', (pos) => spawnFirework(pos.x, pos.y, true));
-socket.on('fortuneResult', ({ fortune, wish }) => {
-  const el = document.getElementById('fortune-toast');
-  el.innerHTML = `<strong>ปล่อยโคมคำอธิษฐาน:</strong> "${wish}"<br><span style="color:#fde68a;font-size:0.84rem">คำทำนาย: ${fortune}</span>`;
-  el.style.display = 'block';
-  clearTimeout(el._t);
-  el._t = setTimeout(() => { el.style.display = 'none'; }, 5500);
+socket.on('chatMessage', ({ msg, bubble, bubbleUntil, senderId }) => {
+  appendMessage(msg);
+  if (players[senderId] && bubble) { players[senderId].bubble = bubble; players[senderId].bubbleUntil = bubbleUntil; }
 });
-socket.on('playerDisconnected', (id) => {
-  delete players[id]; renderRoster();
+socket.on('lanternCreated', (l) => lanterns.push(l));
+socket.on('fireworkLaunched', (pos) => spawnFw(pos.x, pos.y, true));
+socket.on('playerLeft', (id) => {
+  delete players[id]; updateOnline();
   if (peers[id]) { peers[id].close(); delete peers[id]; }
   if (audios[id]) { audios[id].remove(); delete audios[id]; }
 });
@@ -257,74 +353,39 @@ socket.on('voice-offer', async ({ from, offer }) => {
 socket.on('voice-answer', async ({ from, answer }) => { if (peers[from]) await peers[from].setRemoteDescription(new RTCSessionDescription(answer)); });
 socket.on('voice-ice', async ({ from, candidate }) => { if (peers[from]) await peers[from].addIceCandidate(new RTCIceCandidate(candidate)); });
 
-// --- วาดวัดไทย + เจดีย์ + ทางเดิน ---
+// --- วาดฉากวัด + ตัวละคร ---
 function drawTemple(t) {
-  // ลานหญ้า
   const g = ctx.createRadialGradient(0, -120, 80, 0, 0, 1250);
-  g.addColorStop(0, '#143826');
-  g.addColorStop(1, '#091a12');
-  ctx.fillStyle = g;
-  ctx.fillRect(-MAP_W / 2, -MAP_H / 2, MAP_W, MAP_H);
+  g.addColorStop(0, '#143826'); g.addColorStop(1, '#091a12');
+  ctx.fillStyle = g; ctx.fillRect(-MAP_W / 2, -MAP_H / 2, MAP_W, MAP_H);
 
-  // กอหญ้า
-  ctx.strokeStyle = 'rgba(74, 222, 128, 0.22)';
-  ctx.lineWidth = 1.6;
-  grassTufts.forEach((gt) => {
-    const sway = Math.sin(t * 2 + gt.x * 0.01) * 2.5;
-    ctx.beginPath();
-    ctx.moveTo(gt.x, gt.y);
-    ctx.lineTo(gt.x + sway, gt.y - gt.h);
-    ctx.stroke();
+  ctx.strokeStyle = 'rgba(74, 222, 128, 0.22)'; ctx.lineWidth = 1.6;
+  grass.forEach((gt) => {
+    const sway = Math.sin(t * 2 + gt.x * 0.01) * 2.4;
+    ctx.beginPath(); ctx.moveTo(gt.x, gt.y); ctx.lineTo(gt.x + sway, gt.y - gt.h); ctx.stroke();
   });
 
-  // ทางเดินปูหิน
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(-85, -360, 170, 820);
+  ctx.fillStyle = '#1e293b'; ctx.fillRect(-85, -360, 170, 820);
   ctx.beginPath(); ctx.arc(0, 220, 150, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)'; ctx.lineWidth = 2; ctx.stroke();
 
-  // อุโบสถ / วิหารด้านบน
-  ctx.save();
-  ctx.translate(0, -450);
-  ctx.fillStyle = '#1e1b24';
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 2.5;
+  ctx.save(); ctx.translate(0, -450);
+  ctx.fillStyle = '#1e1b24'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.roundRect(-240, -110, 480, 210, 14); ctx.fill(); ctx.stroke();
-
-  // หลังคาลดชั้น
-  ctx.fillStyle = '#7f1d1d';
-  ctx.beginPath(); ctx.roundRect(-265, -135, 530, 62, 10); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#991b1b';
-  ctx.beginPath(); ctx.roundRect(-210, -168, 420, 46, 10); ctx.fill(); ctx.stroke();
-
-  // เจดีย์เรืองแสง 2 ฝั่ง
+  ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.roundRect(-265, -135, 530, 62, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#991b1b'; ctx.beginPath(); ctx.roundRect(-210, -168, 420, 46, 10); ctx.fill(); ctx.stroke();
   [-360, 360].forEach((px) => {
     ctx.fillStyle = '#fef3c7';
-    ctx.beginPath();
-    ctx.moveTo(px - 42, 40); ctx.lineTo(px + 42, 40); ctx.lineTo(px, -135); ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath(); ctx.arc(px, -138, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(px - 42, 40); ctx.lineTo(px + 42, 40); ctx.lineTo(px, -135); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(px, -138, 9, 0, Math.PI * 2); ctx.fill();
   });
   ctx.restore();
-
-  // แท่นธูปเทียน/ขอพร
-  ctx.fillStyle = '#451a03';
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(-75, -245, 150, 42, 8); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#fde68a';
-  ctx.font = '600 12px Segoe UI';
-  ctx.textAlign = 'center';
-  ctx.fillText('ลานไหว้ขอพร', 0, -220);
 }
 
 function drawHuman(p, t) {
   const swing = p.moving ? Math.sin(p.walkPhase) * 9 : 0;
   const isWai = p.emote === 'wai' && Date.now() < p.emoteUntil;
-
-  ctx.save();
-  ctx.translate(p.x, p.z);
+  ctx.save(); ctx.translate(p.x, p.z);
 
   if (p.isSpeaking) {
     ctx.beginPath(); ctx.arc(0, 0, 34 + Math.sin(t * 9) * 7, 0, Math.PI * 2);
@@ -335,69 +396,39 @@ function drawHuman(p, t) {
     }
   }
 
-  ctx.beginPath(); ctx.ellipse(0, 18, 22, 9, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
-
+  ctx.beginPath(); ctx.ellipse(0, 18, 22, 9, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
   ctx.rotate(p.facing + Math.PI / 2);
 
-  // ขา
   ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.roundRect(-12, -4 + swing * 0.6, 9, 16, 4);
-  ctx.roundRect(3, -4 - swing * 0.6, 9, 16, 4);
-  ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-12, -4 + swing * 0.6, 9, 16, 4); ctx.roundRect(3, -4 - swing * 0.6, 9, 16, 4); ctx.fill();
 
-  // แขน (ยกมือไหว้เมื่อกดปุ่ม)
   ctx.fillStyle = p.color;
   if (isWai) {
     ctx.beginPath(); ctx.roundRect(-12, -24, 9, 16, 4); ctx.roundRect(3, -24, 9, 16, 4); ctx.fill();
   } else {
-    ctx.beginPath();
-    ctx.roundRect(-22, -7 - swing * 0.7, 9, 18, 4);
-    ctx.roundRect(13, -7 + swing * 0.7, 9, 18, 4);
-    ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-22, -7 - swing * 0.7, 9, 18, 4); ctx.roundRect(13, -7 + swing * 0.7, 9, 18, 4); ctx.fill();
   }
 
-  // ลำตัว
-  ctx.beginPath(); ctx.roundRect(-15, -12, 30, 22, 10);
-  ctx.fillStyle = p.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-
-  // หัว + ผม + หมวกปาร์ตี้
-  ctx.beginPath(); ctx.arc(0, -14, 13, 0, Math.PI * 2);
-  ctx.fillStyle = '#fde68a'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(-15, -12, 30, 22, 10); ctx.fillStyle = p.color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -14, 13, 0, Math.PI * 2); ctx.fillStyle = '#fde68a'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#0f172a'; ctx.stroke();
   ctx.beginPath(); ctx.arc(0, -16, 12.5, Math.PI, Math.PI * 2); ctx.fillStyle = '#1e293b'; ctx.fill();
-
   ctx.restore();
 
-  // ป้ายชื่อ
   ctx.font = '600 13px Segoe UI';
   const nw = ctx.measureText(p.name).width;
   ctx.beginPath(); ctx.roundRect(p.x - nw / 2 - 9, p.z - 56, nw + 18, 21, 6);
   ctx.fillStyle = 'rgba(7,11,10,0.88)'; ctx.fill();
   ctx.strokeStyle = p.isSpeaking ? '#4ade80' : 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = p.isSpeaking ? '#4ade80' : '#fff';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = p.isSpeaking ? '#4ade80' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(p.name, p.x, p.z - 45.5);
 
-  if (p.chatMsg && Date.now() < p.chatTime) {
+  if (p.bubble && Date.now() < p.bubbleUntil) {
     ctx.font = '600 13px Segoe UI';
-    const mw = ctx.measureText(p.chatMsg).width;
+    const mw = ctx.measureText(p.bubble).width;
     ctx.beginPath(); ctx.roundRect(p.x - mw / 2 - 12, p.z - 88, mw + 24, 26, 9);
     ctx.fillStyle = '#fff'; ctx.fill(); ctx.fillStyle = '#070b0a';
-    ctx.fillText(p.chatMsg, p.x, p.z - 75);
+    ctx.fillText(p.bubble, p.x, p.z - 75);
   }
-}
-
-function drawMinimap() {
-  mctx.clearRect(0, 0, miniCanvas.width, miniCanvas.height);
-  mctx.fillStyle = '#0b1d14';
-  mctx.fillRect(0, 0, miniCanvas.width, miniCanvas.height);
-  Object.values(players).forEach((p) => {
-    const mx = ((p.x + MAP_W / 2) / MAP_W) * miniCanvas.width;
-    const my = ((p.z + MAP_H / 2) / MAP_H) * miniCanvas.height;
-    mctx.fillStyle = p.id === myId ? '#fbbf24' : p.color;
-    mctx.beginPath(); mctx.arc(mx, my, p.id === myId ? 4 : 3, 0, Math.PI * 2); mctx.fill();
-  });
 }
 
 let t = 0;
@@ -406,14 +437,10 @@ function loop() {
   updateMove();
   t += 0.025;
 
-  ctx.fillStyle = '#050908';
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.save();
-  ctx.translate(width / 2 - camera.x, height / 2 - camera.y);
+  ctx.fillStyle = '#050807'; ctx.fillRect(0, 0, width, height);
+  ctx.save(); ctx.translate(width / 2 - camera.x, height / 2 - camera.y);
   drawTemple(t);
 
-  // โคมลอย
   for (let i = lanterns.length - 1; i >= 0; i--) {
     const l = lanterns[i];
     l.y += l.vy; l.x += l.drift; l.alpha -= 0.0012;
@@ -438,7 +465,7 @@ function loop() {
     const fw = fireworks[i];
     fw.x += fw.vx; fw.y += fw.vy; fw.vy += 0.16;
     ctx.beginPath(); ctx.arc(fw.x, fw.y, 3.2, 0, Math.PI * 2); ctx.fillStyle = `hsl(${fw.hue},100%,75%)`; ctx.fill();
-    if (fw.vy >= 0 || fw.y <= fw.ty) { explode(fw.x, fw.y, fw.hue, fw.play); fireworks.splice(i, 1); }
+    if (fw.vy >= 0 || fw.y <= fw.ty) { explodeFw(fw.x, fw.y, fw.hue, fw.boom); fireworks.splice(i, 1); }
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i];
@@ -451,12 +478,11 @@ function loop() {
     }
     if (s.alpha <= 0) sparks.splice(i, 1);
   }
-
   ctx.restore();
-  drawMinimap();
 }
 loop();
 
+// --- LOBBY EVENTS ---
 document.querySelectorAll('.swatch').forEach((el) => {
   el.addEventListener('click', () => {
     document.querySelectorAll('.swatch').forEach((s) => s.classList.remove('active'));
@@ -464,13 +490,28 @@ document.querySelectorAll('.swatch').forEach((el) => {
   });
 });
 
-document.getElementById('join-btn').addEventListener('click', () => {
-  const n = document.getElementById('name-input').value.trim();
+document.getElementById('gen-room-btn').addEventListener('click', () => {
+  document.getElementById('lobby-room').value = `VIP${Math.floor(1000 + Math.random() * 9000)}`;
+});
+
+document.getElementById('enter-btn').addEventListener('click', () => {
+  const n = document.getElementById('lobby-name').value.trim();
+  const r = document.getElementById('lobby-room').value.trim() || 'MAIN';
   if (n) myName = n;
-  if (players[myId]) { players[myId].name = myName; players[myId].color = myColor; }
-  socket.emit('setProfile', { name: myName, color: myColor });
-  document.getElementById('login-modal').style.display = 'none';
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  socket.emit('joinRoom', { name: myName, color: myColor, roomCode: r });
+  document.getElementById('lobby-modal').style.display = 'none';
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+});
+
+document.getElementById('switch-room-btn').addEventListener('click', () => {
+  document.getElementById('lobby-room').value = currentRoom;
+  document.getElementById('lobby-modal').style.display = 'flex';
+  drawLobbyBg();
+});
+
+document.getElementById('copy-room-btn').addEventListener('click', () => {
+  navigator.clipboard?.writeText(currentRoom);
+  alert(`คัดลอกรหัสห้อง ${currentRoom} แล้ว ส่งให้เพื่อนกรอกตอนเข้าได้เลย`);
 });
 
 setInterval(() => {
@@ -480,4 +521,7 @@ setInterval(() => {
   document.getElementById('countdown').innerText = `อีก ${h} ชม. ${m} นาที ${s} วินาที`;
 }, 1000);
 
-window.addEventListener('resize', () => { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; });
+window.addEventListener('resize', () => {
+  width = canvas.width = lobbyCanvas.width = window.innerWidth;
+  height = canvas.height = lobbyCanvas.height = window.innerHeight;
+});
