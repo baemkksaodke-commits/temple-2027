@@ -1,251 +1,171 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>2027 Temple Lounge</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body { background: #0c0f0e; color: #e5e7eb; overflow: hidden; user-select: none; touch-action: none; }
-    canvas#gameCanvas { display: block; width: 100vw; height: 100vh; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>2027 วัดลานหญ้าข้ามปี - Voice Plaza</title>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;700;900&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --night:#0c0a2b; --plum:#3a1150; --red:#d81e4a; --gold:#ffc94d; --gold-hi:#fff0b8; --ivory:#fff8ea; --muted:#cfc3e6;
+  --gold-grad:linear-gradient(135deg,#fff3c4 0%,#ffcb4f 45%,#e8921a 100%);
+  --glass:linear-gradient(160deg,rgba(58,17,80,.82),rgba(12,10,43,.86));
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Prompt',Tahoma,sans-serif;-webkit-tap-highlight-color:transparent}
+body{background:var(--night);color:var(--ivory);overflow:hidden;user-select:none;touch-action:none}
+canvas{display:block;width:100vw;height:100vh;height:100dvh}
+h1,h2,#countdown,.join-btn{font-family:'Kanit',Tahoma,sans-serif}
 
-    .surface {
-      background: rgba(17, 20, 19, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 10px;
-      pointer-events: auto;
-    }
+.ui-layer{position:fixed;inset:0;pointer-events:none;z-index:10}
+.card{background:var(--glass);border:1px solid rgba(255,201,77,.45);border-radius:20px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(5,3,25,.45),inset 0 1px 0 rgba(255,240,184,.18);pointer-events:auto}
 
-    .ui-layer { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+.top-center{position:absolute;top:14px;left:50%;transform:translateX(-50%);padding:8px 30px 10px;text-align:center;width:max-content;max-width:min(90vw,460px)}
+.top-center::before,.top-center::after{content:"✦";position:absolute;top:8px;color:var(--gold);animation:twinkle 1.8s ease-in-out infinite}
+.top-center::before{left:12px}.top-center::after{right:12px;animation-delay:.9s}
+.top-center h1{font-size:.92rem;font-weight:700;letter-spacing:1px}
+#countdown{font-size:1.35rem;font-weight:900;line-height:1.35;font-variant-numeric:tabular-nums;background:var(--gold-grad);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,180,40,.45))}
 
-    /* Top HUD */
-    .top-bar {
-      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-      padding: 8px 18px; text-align: center; width: max-content; max-width: 90vw;
-    }
-    .top-bar h1 { font-size: 0.9rem; font-weight: 600; letter-spacing: 0.06em; color: #f3f4f6; }
-    .top-bar p { font-size: 0.78rem; color: #d6b370; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.hud-right{position:absolute;top:14px;right:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.status-row{display:flex;gap:6px;pointer-events:auto}
+.pill{padding:6px 12px;font-size:.76rem;display:flex;align-items:center;gap:7px;border-radius:99px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#35e08a;box-shadow:0 0 10px #35e08a}
+.dot.off{background:var(--gold);box-shadow:0 0 10px var(--gold)}
+#minimap{width:128px;height:128px;border-radius:50%;border:3px solid var(--gold);pointer-events:auto;box-shadow:0 0 0 4px rgba(216,30,74,.55),0 0 24px rgba(255,190,60,.4)}
 
-    .top-right {
-      position: absolute; top: 12px; right: 12px;
-      display: flex; gap: 6px; align-items: center;
-    }
-    .pill { padding: 6px 10px; font-size: 0.76rem; color: #d1d5db; display: flex; align-items: center; gap: 6px; }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: #65a30d; }
-    .dot.off { background: #71717a; }
+.players-drawer{position:absolute;top:14px;left:14px;width:200px;max-height:190px;padding:12px 14px;overflow-y:auto;font-size:.78rem}
+.players-drawer h3{font-size:.78rem;color:var(--gold-hi);margin-bottom:6px;font-weight:600}
+.p-item{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(255,201,77,.16)}
+.p-speak{color:#6ff0a8;font-weight:600}
 
-    /* Chat Drawer (Collapsible on Mobile & Desktop) */
-    .chat-drawer {
-      position: absolute; top: 64px; left: 12px; width: 300px; max-width: calc(100vw - 24px);
-      height: 270px; display: flex; flex-direction: column; overflow: hidden;
-      transition: width 0.18s ease, height 0.18s ease;
-    }
-    .chat-drawer.collapsed { width: auto; height: auto; border-radius: 999px; }
-    .chat-drawer.collapsed .chat-messages { display: none; }
-    .chat-head {
-      padding: 8px 11px; border-bottom: 1px solid rgba(255,255,255,0.09);
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      font-size: 0.78rem; font-weight: 600; color: #e5e7eb;
-    }
-    .chat-drawer.collapsed .chat-head { border-bottom: none; padding: 6px 11px; }
-    .unread-badge {
-      display: none; background: #b91c1c; color: #f9fafb; font-size: 0.68rem;
-      padding: 1px 6px; border-radius: 999px; font-weight: 700; margin-left: 4px;
-    }
-    .chat-messages {
-      flex: 1; padding: 9px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
-      touch-action: pan-y;
-    }
-    .msg {
-      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 8px; padding: 6px 9px; font-size: 0.8rem; word-break: break-word;
-    }
-    .msg .who { font-weight: 600; font-size: 0.73rem; color: #cbd5e1; margin-bottom: 2px; }
-    .msg img {
-      margin-top: 5px; max-width: 100%; max-height: 155px; border-radius: 6px;
-      display: block; cursor: pointer; border: 1px solid rgba(255,255,255,0.12);
-    }
+.mobile-controls{position:fixed;bottom:calc(172px + env(safe-area-inset-bottom));left:16px;right:16px;display:none;justify-content:space-between;align-items:flex-end;pointer-events:none;z-index:20}
+#joy-base{position:relative;width:122px;height:122px;border-radius:50%;background:radial-gradient(circle,rgba(58,17,80,.25),rgba(12,10,43,.6));border:2px solid rgba(255,201,77,.6);box-shadow:0 0 22px rgba(255,190,60,.25),inset 0 0 20px rgba(216,30,74,.3);pointer-events:auto}
+#joy-stick{position:absolute;top:39px;left:39px;width:42px;height:42px;border-radius:50%;background:var(--gold-grad);border:2px solid #fff;box-shadow:0 0 16px rgba(255,190,60,.8);pointer-events:none}
+.mob-btns{display:flex;flex-direction:column;gap:10px;pointer-events:auto}
 
-    /* Mobile Controls */
-    .mobile-pad {
-      position: fixed; bottom: 132px; left: 14px; right: 14px;
-      display: none; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 20;
-    }
-    #joy-zone {
-      position: relative; width: 114px; height: 114px; border-radius: 50%;
-      background: rgba(17, 20, 19, 0.72); border: 1px solid rgba(255,255,255,0.18); pointer-events: auto;
-    }
-    #joy-knob {
-      position: absolute; top: 37px; left: 37px; width: 40px; height: 40px; border-radius: 50%;
-      background: rgba(214, 179, 112, 0.78); border: 1px solid rgba(255,255,255,0.7); pointer-events: none;
-    }
-    .mob-col { display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
-    .mob-btn {
-      width: 54px; height: 54px; border-radius: 50%; font-size: 0.7rem; font-weight: 600;
-      display: flex; align-items: center; justify-content: center; text-align: center;
-    }
-    @media (pointer: coarse), (max-width: 860px) {
-      .mobile-pad { display: flex; }
-      .top-bar { top: 64px; }
-      .chat-drawer { top: 118px; width: 248px; height: 195px; }
-      .chat-drawer.collapsed { top: 118px; left: 12px; width: auto; height: auto; }
-    }
+button{background:linear-gradient(180deg,#4a2272,#2a1250);color:var(--ivory);border:1px solid rgba(255,201,77,.35);padding:9px 15px;border-radius:99px;font-size:.82rem;font-weight:600;cursor:pointer;transition:transform .12s,filter .12s}
+button:hover{filter:brightness(1.2)}
+button:active{transform:scale(.93)}
+button:focus-visible,input:focus-visible,.swatch:focus-visible{outline:3px solid var(--gold-hi);outline-offset:2px}
+button.gold,button.round-btn.gold{background:var(--gold-grad);color:#4a1206;border-color:var(--gold-hi);box-shadow:0 0 18px rgba(255,180,40,.45)}
+button.mic-live,button.card.mic-live{background:linear-gradient(180deg,#22b866,#0f7a43);color:#fff;border-color:#a7f3c8;box-shadow:0 0 18px rgba(53,224,138,.6)}
+.round-btn{width:62px;height:62px;padding:0;border-radius:50%;font-size:.72rem;line-height:1.3;display:flex;align-items:center;justify-content:center;text-align:center}
+#fw-btn,#mob-fw{background:linear-gradient(180deg,#ef3b62,#a80f37);border-color:#ff9db1}
+#mic-btn::before{content:"🎙️ "}#wish-btn::before{content:"🏮 "}#fw-btn::before{content:"🎆 "}#wai-btn::before{content:"🙏 "}#sfx-btn::before{content:"🎵 "}
 
-    /* Bottom Dock */
-    .bottom-dock {
-      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
-      width: 95vw; max-width: 700px; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
-    }
-    .input-row { display: flex; gap: 6px; pointer-events: auto; align-items: center; }
-    .input-row input {
-      flex: 1; padding: 9px 12px; border-radius: 9px;
-      background: rgba(17, 20, 19, 0.92); border: 1px solid rgba(255,255,255,0.14);
-      color: #f3f4f6; font-size: 0.88rem; outline: none;
-    }
-    .input-row input:focus { border-color: rgba(214, 179, 112, 0.65); }
-    .preview-chip {
-      display: none; align-items: center; gap: 6px; padding: 4px 9px;
-      font-size: 0.75rem; color: #e5d4a5; pointer-events: auto;
-    }
-    .toolbar { display: flex; gap: 6px; padding: 6px 9px; flex-wrap: wrap; justify-content: center; }
+.bottom-dock{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:95vw;max-width:720px;display:flex;flex-direction:column;gap:8px}
+.chat-box{display:flex;gap:6px;pointer-events:auto}
+.chat-box input{flex:1;min-width:0;padding:10px 18px;border-radius:99px;background:rgba(12,10,43,.88);border:1px solid rgba(255,201,77,.45);color:#fff;font-size:.9rem;outline:none;user-select:text}
+.chat-box input:focus,.modal input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(255,201,77,.25)}
+input::placeholder{color:var(--muted)}
+#send-btn{background:var(--gold-grad);color:#4a1206;padding:9px 22px}
+.action-bar{display:flex;gap:7px;padding:9px;flex-wrap:wrap;justify-content:center;border-radius:26px}
 
-    button {
-      background: #1b201e; color: #e5e7eb; border: 1px solid rgba(255,255,255,0.14);
-      padding: 7px 12px; border-radius: 8px; font-size: 0.8rem; font-weight: 500; cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover { background: #262d2a; border-color: rgba(255,255,255,0.3); }
-    button:active { transform: scale(0.97); }
-    button.live { background: #1f4d36; border-color: rgba(134, 239, 172, 0.45); color: #ecfdf5; }
-    button.warm { border-color: rgba(214, 179, 112, 0.45); color: #e8d5a7; }
+#fortune-toast{position:fixed;top:128px;left:50%;transform:translateX(-50%);padding:14px 24px;width:max-content;max-width:88vw;text-align:center;display:none;z-index:30;border:2px solid var(--gold);background:linear-gradient(160deg,#c3173f,#6d0c3a);color:var(--gold-hi);font-weight:500;box-shadow:0 0 34px rgba(255,180,40,.55);animation:pop .4s ease-out}
 
-    /* Lobby Modal */
-    #lobby-modal {
-      position: fixed; inset: 0; overflow: hidden;
-      display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px;
-    }
-    #lobby-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .lobby-card {
-      position: relative; z-index: 2; width: 100%; max-width: 390px; padding: 24px 22px;
-      background: rgba(15, 18, 17, 0.9); border: 1px solid rgba(255,255,255,0.14);
-      border-radius: 14px;
-    }
-    .lobby-tag { font-size: 0.72rem; letter-spacing: 0.12em; color: #d6b370; font-weight: 600; margin-bottom: 4px; }
-    .lobby-card h2 { font-size: 1.25rem; font-weight: 600; margin-bottom: 6px; color: #f3f4f6; }
-    .lobby-card p { font-size: 0.82rem; color: #9ca3af; margin-bottom: 16px; line-height: 1.45; }
-    .field { margin-bottom: 12px; }
-    .field label { display: block; font-size: 0.76rem; color: #cbd5e1; margin-bottom: 4px; }
-    .field input {
-      width: 100%; padding: 10px 12px; border-radius: 9px;
-      background: #0c0f0e; border: 1px solid rgba(255,255,255,0.14);
-      color: #f3f4f6; font-size: 0.9rem; outline: none;
-    }
-    .field input:focus { border-color: rgba(214, 179, 112, 0.65); }
-    .room-row { display: flex; gap: 6px; }
-    .swatches { display: flex; gap: 8px; margin: 12px 0 16px; }
-    .swatch { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid transparent; cursor: pointer; }
-    .swatch.active { border-color: #f3f4f6; transform: scale(1.08); }
-    .enter-btn { width: 100%; padding: 11px; background: #d6b370; color: #111413; font-weight: 700; border: none; }
-    .enter-btn:hover { background: #e1c389; }
+#login-modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;overflow:hidden;background:radial-gradient(ellipse at 50% 110%,#a3194d 0%,transparent 55%),linear-gradient(180deg,#07061f,#1c1050 55%,#3a1150)}
+#login-modal::before{content:"";position:absolute;inset:0;background-image:radial-gradient(1.5px 1.5px at 20px 30px,#fff,transparent),radial-gradient(1px 1px at 90px 120px,var(--gold-hi),transparent),radial-gradient(1px 1px at 150px 60px,#fff,transparent);background-size:190px 170px;animation:twinkle 3s ease-in-out infinite}
+.burst{position:absolute;width:210px;aspect-ratio:1;border-radius:50%;pointer-events:none;background:repeating-conic-gradient(var(--c) 0 2deg,transparent 2deg 15deg);-webkit-mask:radial-gradient(circle,transparent 24%,#000 45%,transparent 70%);mask:radial-gradient(circle,transparent 24%,#000 45%,transparent 70%);animation:burst 2.6s ease-out infinite;opacity:0}
+.lantern{position:absolute;bottom:-60px;width:28px;height:38px;border-radius:12px 12px 8px 8px;background:linear-gradient(#ffe9a3,#ff8a2a);box-shadow:0 0 28px 8px rgba(255,140,40,.45);animation:rise 14s linear infinite;pointer-events:none}
+.modal{position:relative;width:100%;max-width:390px;max-height:100%;overflow-y:auto;touch-action:pan-y;padding:22px 26px 26px;text-align:center;border-radius:30px;border:2px solid var(--gold);box-shadow:0 0 0 5px rgba(216,30,74,.4),0 0 60px rgba(255,180,40,.35)}
+.year{font:900 clamp(3.6rem,19vw,5rem)/1.05 'Kanit',sans-serif;background:linear-gradient(110deg,#e8921a 20%,#fff6cf 45%,#ffc94d 60%,#e8921a 85%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 4s linear infinite;filter:drop-shadow(0 4px 14px rgba(255,170,30,.5))}
+.modal h2{font-size:1.35rem;margin-bottom:4px}
+.modal p{font-size:.83rem;color:var(--muted);margin-bottom:16px;line-height:1.6}
+.modal input{width:100%;padding:12px 18px;border-radius:99px;margin-bottom:14px;text-align:center;font-size:.95rem;background:rgba(7,6,31,.8);border:1px solid rgba(255,201,77,.5);color:#fff;outline:none;user-select:text}
+.swatches{display:flex;gap:10px;justify-content:center;margin-bottom:18px}
+.swatch{width:32px;height:32px;border-radius:50%;border:3px solid rgba(255,255,255,.25);cursor:pointer;transition:transform .15s}
+.swatch.active{border-color:#fff;transform:scale(1.2);box-shadow:0 0 0 3px var(--gold),0 0 16px var(--gold)}
+.join-btn,button.join-btn{width:100%;background:var(--gold-grad);color:#4a1206;font-weight:700;font-size:1.1rem;padding:11px;border-color:var(--gold-hi);box-shadow:0 6px 24px rgba(255,170,30,.55)}
 
-    /* Lightbox */
-    #lightbox {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.86); z-index: 90;
-      display: none; align-items: center; justify-content: center; padding: 20px;
-    }
-    #lightbox img { max-width: 92vw; max-height: 86vh; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); }
-  </style>
+@keyframes twinkle{50%{opacity:.3}}
+@keyframes burst{0%{transform:scale(.1);opacity:0}25%{opacity:1}100%{transform:scale(1.25);opacity:0}}
+@keyframes rise{to{transform:translate(40px,-120vh)}}
+@keyframes shine{to{background-position:-250% 0}}
+@keyframes pop{from{opacity:0;transform:translate(-50%,12px) scale(.85)}}
+
+@media (pointer:coarse),(max-width:860px){
+  .mobile-controls{display:flex}
+  .players-drawer{display:none}
+  .top-center{top:54px;left:10px;transform:none;max-width:calc(100vw - 122px);padding:6px 26px 8px}
+  #countdown{font-size:1.05rem}
+  .hud-right{top:10px;right:10px}
+  #minimap{width:88px;height:88px}
+  #fortune-toast{top:156px}
+  .action-bar{gap:6px;padding:7px}
+  .action-bar button{padding:8px 10px;font-size:.76rem}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}.burst{opacity:.5}}
+</style>
 </head>
 <body>
 
-  <div id="lobby-modal">
-    <canvas id="lobby-bg"></canvas>
-    <div class="lobby-card">
-      <div class="lobby-tag">TEMPLE LOUNGE • 2027</div>
-      <h2>เข้าสู่ลานวัดและห้องคุย</h2>
-      <p>ใส่ชื่อ เลือกรหัสห้องส่วนตัว ส่งรูปในแชท และเปิดไมค์คุยตามระยะตัวละคร</p>
+<div id="login-modal">
+  <span class="burst" style="--c:#ffc94d;top:2%;left:-40px"></span>
+  <span class="burst" style="--c:#ff4f7b;top:8%;right:-50px;animation-delay:.9s"></span>
+  <span class="burst" style="--c:#5ee7ff;bottom:4%;left:8%;animation-delay:1.7s"></span>
+  <span class="lantern" style="left:8%"></span>
+  <span class="lantern" style="left:82%;animation-delay:-5s"></span>
+  <span class="lantern" style="left:66%;animation-delay:-10s"></span>
+  <div class="card modal">
+    <div class="year">2027</div>
+    <h2>ลานวัดข้ามปี</h2>
+    <p>เลือกสีชุดและชื่อเล่น เข้าเดินบนสนามหญ้า ไหว้ขอพร ปล่อยโคม และเปิดไมค์คุยกับเพื่อน</p>
+    <input type="text" id="name-input" placeholder="ชื่อเล่นของคุณ..." maxlength="15">
+    <div class="swatches">
+      <div class="swatch active" data-c="#38bdf8" style="background:#38bdf8"></div>
+      <div class="swatch" data-c="#f43f5e" style="background:#f43f5e"></div>
+      <div class="swatch" data-c="#f59e0b" style="background:#f59e0b"></div>
+      <div class="swatch" data-c="#10b981" style="background:#10b981"></div>
+      <div class="swatch" data-c="#a855f7" style="background:#a855f7"></div>
+      <div class="swatch" data-c="#ec4899" style="background:#ec4899"></div>
+    </div>
+    <button class="join-btn" id="join-btn">เข้าสู่ลานวัด ✨</button>
+  </div>
+</div>
 
-      <div class="field">
-        <label>ชื่อเล่น</label>
-        <input type="text" id="lobby-name" placeholder="เช่น Bang Jeud" maxlength="15">
-      </div>
+<canvas id="gameCanvas"></canvas>
+<div class="card" id="fortune-toast"></div>
 
-      <div class="field">
-        <label>รหัสห้องส่วนตัว (ว่างไว้ = ห้องรวม MAIN)</label>
-        <div class="room-row">
-          <input type="text" id="lobby-room" placeholder="เช่น VIP2027" maxlength="12">
-          <button type="button" id="gen-room-btn" class="warm">สุ่มห้อง</button>
-        </div>
-      </div>
+<div class="mobile-controls">
+  <div id="joy-base"><div id="joy-stick"></div></div>
+  <div class="mob-btns">
+    <button class="card round-btn" id="mob-mic">ไมค์<br>ปิด</button>
+    <button class="card round-btn gold" id="mob-wish">ปล่อย<br>โคม</button>
+    <button class="card round-btn" id="mob-fw">จุดพลุ</button>
+  </div>
+</div>
 
-      <div class="swatches">
-        <div class="swatch active" data-c="#64748b" style="background:#64748b"></div>
-        <div class="swatch" data-c="#94a3b8" style="background:#94a3b8"></div>
-        <div class="swatch" data-c="#d97706" style="background:#d97706"></div>
-        <div class="swatch" data-c="#4d7c0f" style="background:#4d7c0f"></div>
-        <div class="swatch" data-c="#0284c7" style="background:#0284c7"></div>
-        <div class="swatch" data-c="#b45309" style="background:#b45309"></div>
-      </div>
-
-      <button class="enter-btn" id="enter-btn">เข้าห้อง</button>
+<div class="ui-layer">
+  <div class="card players-drawer">
+    <h3>ผู้ร่วมงานใกล้เคียง</h3>
+    <div id="player-list"></div>
+  </div>
+  <div class="card top-center">
+    <h1>COUNTDOWN 2027 • TEMPLE PLAZA</h1>
+    <p id="countdown">กำลังนับถอยหลัง...</p>
+  </div>
+  <div class="hud-right">
+    <div class="status-row">
+      <div class="card pill"><span class="dot off" id="mic-dot"></span><span id="mic-label">ไมค์ปิด</span></div>
+      <div class="card pill"><span class="dot"></span><span id="count-label">1 คน</span></div>
+    </div>
+    <canvas id="minimap" class="card" width="124" height="124"></canvas>
+  </div>
+  <div class="bottom-dock">
+    <div class="chat-box">
+      <input type="text" id="chat-input" placeholder="พิมพ์ข้อความหรือคำอวยพร..." maxlength="60">
+      <button id="send-btn">ส่ง</button>
+    </div>
+    <div class="card action-bar">
+      <button id="mic-btn">เปิดไมค์คุย</button>
+      <button class="gold" id="wish-btn">ไหว้ขอพร &amp; ปล่อยโคม</button>
+      <button id="fw-btn">จุดพลุ (Space)</button>
+      <button id="wai-btn">ยกมือไหว้</button>
+      <button id="sfx-btn">เสียง: เปิด</button>
     </div>
   </div>
+</div>
 
-  <canvas id="gameCanvas"></canvas>
-
-  <div class="mobile-pad">
-    <div id="joy-zone"><div id="joy-knob"></div></div>
-    <div class="mob-col">
-      <button class="surface mob-btn" id="mob-mic">ไมค์<br>ปิด</button>
-      <button class="surface mob-btn warm" id="mob-wish">ปล่อย<br>โคม</button>
-      <button class="surface mob-btn" id="mob-fw">จุดพลุ</button>
-    </div>
-  </div>
-
-  <div class="ui-layer">
-    <div class="surface top-bar">
-      <h1 id="room-title">ROOM: MAIN</h1>
-      <p id="countdown">กำลังนับถอยหลัง...</p>
-    </div>
-
-    <div class="top-right">
-      <div class="surface pill"><span class="dot off" id="mic-dot"></span><span id="mic-text">ไมค์ปิด</span></div>
-      <div class="surface pill"><span class="dot"></span><span id="online-text">1 คน</span></div>
-      <button class="surface" id="switch-room-btn">เปลี่ยนห้อง</button>
-    </div>
-
-    <div class="surface chat-drawer" id="chat-drawer">
-      <div class="chat-head">
-        <span id="chat-title">แชท <span class="unread-badge" id="unread-badge">0</span></span>
-        <button id="toggle-chat-btn" style="padding:2px 8px;font-size:0.72rem;">ย่อ</button>
-      </div>
-      <div class="chat-messages" id="chat-messages"></div>
-    </div>
-
-    <div class="bottom-dock">
-      <div class="surface preview-chip" id="preview-chip">
-        <span id="preview-name">แนบรูปแล้ว</span>
-        <button id="clear-img-btn" style="padding:2px 7px;font-size:0.72rem;">เอาออก</button>
-      </div>
-      <div class="input-row">
-        <input type="file" id="img-input" accept="image/*" hidden>
-        <button id="pick-img-btn" class="warm">เลือกรูป</button>
-        <input type="text" id="chat-input" placeholder="พิมพ์ข้อความในห้อง..." maxlength="180">
-        <button id="send-btn">ส่ง</button>
-      </div>
-      <div class="surface toolbar">
-        <button id="mic-btn">เปิดไมค์คุย</button>
-        <button class="warm" id="wish-btn">ปล่อยโคมขอพร</button>
-        <button id="fw-btn">จุดพลุ (Space)</button>
-        <button id="wai-btn">ยกมือไหว้</button>
-        <button id="copy-room-btn">คัดลอกรหัสห้อง</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="lightbox"><img id="lightbox-img" alt="preview"></div>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="game.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
