@@ -7,19 +7,17 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
-  maxHttpBufferSize: 4 * 1024 * 1024 // รองรับรูปที่บีบอัดแล้วสูงสุด ~4MB
+  maxHttpBufferSize: 4 * 1024 * 1024
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-const rooms = {}; // { [roomCode]: { players: {}, lanterns: [], messages: [] } }
-const palette = ['#38bdf8', '#f43f5e', '#f59e0b', '#10b981', '#a855f7', '#ec4899'];
+const rooms = {};
+const palette = ['#64748b', '#94a3b8', '#d97706', '#4d7c0f', '#0284c7', '#b45309'];
 
 function ensureRoom(code) {
   const clean = String(code || 'MAIN').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12) || 'MAIN';
-  if (!rooms[clean]) {
-    rooms[clean] = { players: {}, lanterns: [], messages: [] };
-  }
+  if (!rooms[clean]) rooms[clean] = { players: {}, lanterns: [], messages: [] };
   return { code: clean, room: rooms[clean] };
 }
 
@@ -29,7 +27,6 @@ io.on('connection', (socket) => {
   socket.on('joinRoom', ({ name, color, roomCode }) => {
     const { code, room } = ensureRoom(roomCode);
 
-    // ออกจากห้องเก่าถ้ามี
     if (rooms[currentRoom] && rooms[currentRoom].players[socket.id]) {
       delete rooms[currentRoom].players[socket.id];
       socket.leave(currentRoom);
@@ -131,7 +128,7 @@ io.on('connection', (socket) => {
       y: p.z - 20,
       vy: -0.8 - Math.random() * 0.4,
       drift: (Math.random() - 0.5) * 0.35,
-      wish: String(wishText || 'ขอให้ปี 2027 ปังๆ').trim().slice(0, 34),
+      wish: String(wishText || 'ขอให้ปี 2027 ราบรื่น').trim().slice(0, 34),
       owner: p.name,
       alpha: 1
     };
@@ -140,11 +137,8 @@ io.on('connection', (socket) => {
     io.to(currentRoom).emit('lanternCreated', lantern);
   });
 
-  socket.on('launchFirework', (pos) => {
-    io.to(currentRoom).emit('fireworkLaunched', pos);
-  });
+  socket.on('launchFirework', (pos) => io.to(currentRoom).emit('fireworkLaunched', pos));
 
-  // WebRTC Voice เฉพาะคนในห้องเดียวกัน
   socket.on('voice-offer', (d) => io.to(d.to).emit('voice-offer', { from: socket.id, offer: d.offer }));
   socket.on('voice-answer', (d) => io.to(d.to).emit('voice-answer', { from: socket.id, answer: d.answer }));
   socket.on('voice-ice', (d) => io.to(d.to).emit('voice-ice', { from: socket.id, candidate: d.candidate }));
