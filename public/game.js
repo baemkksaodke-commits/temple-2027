@@ -23,12 +23,12 @@ const MAP_W = 2200;
 const MAP_H = 1700;
 const VOICE_RANGE = 440;
 
-// --- WEB AUDIO: เสียงพลุ + วิเคราะห์ระดับเสียงไมค์สำหรับปากขยับ ---
 let actx = null;
 let micAnalyser = null;
 let micData = null;
 let micMeterTimer = null;
 let lastSentTalk = 0;
+let lastSentTalkAt = 0;
 
 function ensureAudioCtx() {
   if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -80,7 +80,7 @@ function startLipSync(stream) {
         me.talkLevel = level;
         me.isSpeaking = level > 0.08;
       }
-      if (Math.abs(level - lastSentTalk) > 0.09 || Date.now() - (lastSentTalkAt || 0) > 120) {
+      if (Math.abs(level - lastSentTalk) > 0.09 || Date.now() - lastSentTalkAt > 120) {
         lastSentTalk = level;
         lastSentTalkAt = Date.now();
         socket.emit('speaking', { isSpeaking: level > 0.08, talkLevel: Number(level.toFixed(2)) });
@@ -89,7 +89,6 @@ function startLipSync(stream) {
   } catch (_) {}
 }
 
-let lastSentTalkAt = 0;
 function stopLipSync() {
   clearInterval(micMeterTimer);
   micMeterTimer = null;
@@ -104,7 +103,6 @@ document.getElementById('sfx-btn').addEventListener('click', (e) => {
   e.target.innerText = sfxOn ? 'เสียง: เปิด' : 'เสียง: ปิด';
 });
 
-// --- พลุโทนละมุน & หญ้า ---
 const fireworks = [];
 const sparks = [];
 const grassTufts = Array.from({ length: 420 }, () => ({
@@ -150,7 +148,6 @@ function makeWish() {
 document.getElementById('wish-btn').addEventListener('click', makeWish);
 document.getElementById('mob-wish').addEventListener('click', makeWish);
 
-// --- ควบคุม ---
 const keys = {};
 const joy = { x: 0, y: 0 };
 window.addEventListener('keydown', (e) => {
@@ -203,7 +200,6 @@ function updateMove() {
   camera.y += (me.z - camera.y) * 0.12;
 }
 
-// --- แชท ---
 const chatInput = document.getElementById('chat-input');
 function sendChat() {
   const t = chatInput.value.trim();
@@ -214,7 +210,6 @@ function sendChat() {
 document.getElementById('send-btn').addEventListener('click', sendChat);
 chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
 
-// --- WEBRTC VOICE ---
 const rtcCfg = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 function updateMicUI() {
   document.getElementById('mic-btn').innerText = isMicOn ? 'ไมค์เปิดอยู่ (ปิด)' : 'เปิดไมค์คุย';
@@ -265,7 +260,32 @@ async function callPeer(id) {
   socket.emit('voice-offer', { to: id, offer });
 }
 
-// --- SOCKET ---
+function ensureMeFallback() {
+  if (!myId) return;
+  if (!players[myId]) {
+    players[myId] = {
+      id: myId,
+      name: myName,
+      color: myColor,
+      x: 0,
+      z: 220,
+      facing: -Math.PI / 2,
+      walkPhase: 0,
+      moving: false,
+      isSpeaking: false,
+      talkLevel: 0,
+      emote: null,
+      emoteUntil: 0,
+      chatMsg: '',
+      chatTime: 0
+    };
+  } else {
+    players[myId].name = myName;
+    players[myId].color = myColor;
+  }
+  renderRoster();
+}
+
 function renderRoster() {
   const me = players[myId];
   const list = Object.values(players).map((p) => {
@@ -276,11 +296,16 @@ function renderRoster() {
   document.getElementById('count-label').innerText = `${Object.keys(players).length} คน`;
 }
 
-socket.on('connect', () => { myId = socket.id; });
+socket.on('connect', () => {
+  myId = socket.id;
+  ensureMeFallback();
+});
 socket.on('initState', ({ players: list, lanterns: initLanterns }) => {
-  Object.assign(players, list);
-  lanterns.push(...initLanterns);
-  renderRoster();
+  Object.keys(players).forEach((k) => delete players[k]);
+  if (list) Object.assign(players, list);
+  lanterns.length = 0;
+  if (Array.isArray(initLanterns)) lanterns.push(...initLanterns);
+  ensureMeFallback();
 });
 socket.on('newPlayer', (p) => { players[p.id] = p; renderRoster(); if (isMicOn) callPeer(p.id); });
 socket.on('playerUpdated', (p) => { if (players[p.id]) Object.assign(players[p.id], p); renderRoster(); });
@@ -324,7 +349,6 @@ socket.on('voice-offer', async ({ from, offer }) => {
 socket.on('voice-answer', async ({ from, answer }) => { if (peers[from]) await peers[from].setRemoteDescription(new RTCSessionDescription(answer)); });
 socket.on('voice-ice', async ({ from, candidate }) => { if (peers[from]) await peers[from].addIceCandidate(new RTCIceCandidate(candidate)); });
 
-// --- วาดวัดไทยโทนละมุน ---
 function drawTemple(t) {
   const g = ctx.createRadialGradient(0, -120, 80, 0, 0, 1250);
   g.addColorStop(0, '#1b3d2d');
@@ -366,7 +390,6 @@ function drawTemple(t) {
   ctx.fillText('ลานไหว้ขอพร', 0, -220);
 }
 
-// --- วาดตัวละครคน + อนิเมชั่นปากขยับตามเสียงไมค์ ---
 function drawHuman(p, t) {
   const swing = p.moving ? Math.sin(p.walkPhase) * 9.5 : Math.sin(t * 2.1 + p.x) * 1.1;
   const isWai = p.emote === 'wai' && Date.now() < p.emoteUntil;
@@ -378,7 +401,6 @@ function drawHuman(p, t) {
   ctx.save();
   ctx.translate(p.x, p.z);
 
-  // วงระยะเสียงนุ่มๆ ตอนพูด
   if (p.isSpeaking) {
     const r = 33 + talk * 13 + Math.sin(t * 8) * 2.5;
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -390,20 +412,17 @@ function drawHuman(p, t) {
     }
   }
 
-  // เงาใต้เท้า
   ctx.beginPath(); ctx.ellipse(0, 19, 22, 9, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fill();
 
   ctx.rotate(p.facing + Math.PI / 2);
 
-  // ขาซ้าย-ขวา
   ctx.fillStyle = '#1b1d2b';
   ctx.beginPath();
   ctx.roundRect(-12, -3 + swing * 0.65, 9.5, 16.5, 4.5);
   ctx.roundRect(2.5, -3 - swing * 0.65, 9.5, 16.5, 4.5);
   ctx.fill();
 
-  // สไบ / ผ้าคาดไหล่ทองพริ้วเบาๆ
   const sashWave = Math.sin(t * 4.5 + p.walkPhase) * 3.5;
   ctx.strokeStyle = 'rgba(247, 228, 178, 0.72)';
   ctx.lineWidth = 3.2;
@@ -412,7 +431,6 @@ function drawHuman(p, t) {
   ctx.quadraticCurveTo(-18, 8, -14 + sashWave, 20);
   ctx.stroke();
 
-  // แขนซ้าย-ขวา
   ctx.fillStyle = p.color;
   if (isWai) {
     ctx.beginPath(); ctx.roundRect(-12, -25, 9.5, 16.5, 4.5); ctx.roundRect(2.5, -25, 9.5, 16.5, 4.5); ctx.fill();
@@ -423,12 +441,10 @@ function drawHuman(p, t) {
     ctx.fill();
   }
 
-  // ลำตัวเสื้อ
   ctx.beginPath(); ctx.roundRect(-15.5, -12, 31, 22.5, 10);
   ctx.fillStyle = p.color; ctx.fill();
   ctx.lineWidth = 1.7; ctx.strokeStyle = 'rgba(248, 243, 232, 0.85)'; ctx.stroke();
 
-  // ศีรษะ (ขยับตามจังหวะพูด)
   ctx.save();
   ctx.translate(0, -14 + headNod * 0.35);
 
@@ -436,15 +452,12 @@ function drawHuman(p, t) {
   ctx.fillStyle = '#f2cfa0'; ctx.fill();
   ctx.lineWidth = 1.5; ctx.strokeStyle = '#251a2d'; ctx.stroke();
 
-  // แก้มระเรื่อเบาๆ
   ctx.fillStyle = 'rgba(216, 98, 118, 0.28)';
   ctx.beginPath(); ctx.arc(-8.5, 2.5, 2.6, 0, Math.PI * 2); ctx.arc(8.5, 2.5, 2.6, 0, Math.PI * 2); ctx.fill();
 
-  // ดวงตา
   ctx.fillStyle = '#1b1626';
   ctx.beginPath(); ctx.arc(-5.2, -1.5, 2.1, 0, Math.PI * 2); ctx.arc(5.2, -1.5, 2.1, 0, Math.PI * 2); ctx.fill();
 
-  // ปากขยับตามระดับเสียงไมค์
   if (talk > 0.04) {
     const mouthOpen = 1.4 + talk * 4.4;
     const mouthW = 3.2 + talk * 2.2;
@@ -463,7 +476,6 @@ function drawHuman(p, t) {
     ctx.stroke();
   }
 
-  // ผมด้านบน + หมวกปาร์ตี้ทองละมุน
   ctx.beginPath(); ctx.arc(0, -2.5, 13, Math.PI, Math.PI * 2);
   ctx.fillStyle = '#231d30'; ctx.fill();
 
@@ -475,7 +487,6 @@ function drawHuman(p, t) {
   ctx.restore();
   ctx.restore();
 
-  // ป้ายชื่อ
   ctx.font = '600 13px Prompt, Segoe UI';
   const nw = ctx.measureText(p.name).width;
   ctx.beginPath(); ctx.roundRect(p.x - nw / 2 - 9, p.z - 58, nw + 18, 21, 6);
@@ -486,7 +497,6 @@ function drawHuman(p, t) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(p.name, p.x, p.z - 47.5);
 
-  // กล่องแชทลอยบนหัว
   if (p.chatMsg && Date.now() < p.chatTime) {
     ctx.font = '600 13px Prompt, Segoe UI';
     const mw = ctx.measureText(p.chatMsg).width;
@@ -578,7 +588,7 @@ document.querySelectorAll('.swatch').forEach((el) => {
 document.getElementById('join-btn').addEventListener('click', () => {
   const val = document.getElementById('name-input').value.trim();
   if (val) myName = val;
-  if (players[myId]) { players[myId].name = myName; players[myId].color = myColor; }
+  ensureMeFallback();
   socket.emit('setProfile', { name: myName, color: myColor });
   document.getElementById('login-modal').style.display = 'none';
   ensureAudioCtx();
